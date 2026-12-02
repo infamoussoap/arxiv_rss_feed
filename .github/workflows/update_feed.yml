@@ -26,6 +26,8 @@ jobs:
       PYTHONUNBUFFERED: '1'
     steps:
       - uses: actions/checkout@v6
+      - name: Run functional tests
+        run: python3 -m unittest discover -s tests
       - name: Restore durable state branch
         run: |
           git config user.name "github-actions[bot]"

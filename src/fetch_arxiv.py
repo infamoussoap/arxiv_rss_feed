@@ -15,7 +15,7 @@ HEADER = re.compile(
     r"\A\s*arXiv:\S+\s+Announce Type:\s*[^\n]+\n\s*Abstract: ?")
 
 
-def download(categories):
+def _download(categories):
     url = "https://rss.arxiv.org/rss/" + "+".join(categories)
     print(f"Fetching {url}", flush=True)
     request = Request(url, headers={"User-Agent": "arxiv-rss-feed/1.0"})
@@ -45,6 +45,24 @@ def download(categories):
             time.sleep(delay)
 
 
+def download(categories):
+    snapshot = _download(categories)
+    count = len(ET.fromstring(snapshot).findall("channel/item"))
+    if count < 2000:
+        return [snapshot]
+
+    # The official combined feed can return at most 2,000 results.
+    snapshots = []
+    for category in categories:
+        time.sleep(3.2)
+        snapshot = _download([category])
+        if len(ET.fromstring(snapshot).findall("channel/item")) >= 2000:
+            raise RuntimeError(f"arXiv RSS limit reached for {category}")
+        snapshots.append(snapshot)
+
+    return snapshots
+
+
 def parse_feed(xml):
     """Extract eligible papers and observed batch dates from an RSS snapshot.
 
@@ -72,6 +90,8 @@ def parse_feed(xml):
         day = parsedate_to_datetime(published).date().isoformat()
         dates.add(day)
         kind = item.findtext(f"{ARXIV}announce_type")
+        if kind not in {"new", "cross", "replace", "replace-cross"}:
+            raise ValueError(f"Unrecognised arXiv announcement type: {kind}")
         if kind not in {"new", "cross"}:
             continue
 
@@ -82,6 +102,7 @@ def parse_feed(xml):
             raise ValueError(f"Unrecognised arXiv identifier: {guid!r}")
         identifier, version = match.groups()
         abstract, count = HEADER.subn("", item.findtext("description", ""))
+        # arXiv typically puts the complete comma-separated list in one tag.
         authors = [author.text for author in item.findall(f"{DC}creator")]
         title = item.findtext("title")
         if not (title and authors and all(authors) and count and abstract):

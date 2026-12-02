@@ -10,6 +10,7 @@ from urllib.request import Request, urlopen
 DIMENSIONS = ("relevance", "novelty", "transfer", "depth", "potential")
 SCORE = {"type": "integer", "minimum": 0, "maximum": 10}
 SHORT = {"type": "string", "minLength": 1, "maxLength": 180}
+EVIDENCE = {"type": "string", "minLength": 1, "maxLength": 130}
 EXPLANATION = {"type": "string", "minLength": 25, "maxLength": 800}
 
 
@@ -25,8 +26,8 @@ def evaluation_schema(identifier, slots):
         "primary": SHORT,
         "secondary": {"type": "array", "items": SHORT, "maxItems": 2},
         "discovery": object_schema(dict.fromkeys(slots, SCORE)),
-        "evidence": SHORT,
-        "connection": SHORT,
+        "evidence": EVIDENCE,
+        "connection": EVIDENCE,
     })
 
 
@@ -74,10 +75,12 @@ class LocalModel:
 
     def __enter__(self):
         config = self.settings
+        slots = config.get("slots", 1)
+        total_context = config["context"] * slots
         args = [
             self.binary, "--model", self.model, "--host", "127.0.0.1",
             "--port", str(self.port), "--threads", str(config["threads"]),
-            "--ctx-size", str(config["context"]), "--parallel", "1",
+            "--ctx-size", str(total_context), "--parallel", str(slots),
             "--device", "none", "--n-gpu-layers", "0", "--no-context-shift",
             "--no-webui",
         ]
@@ -111,10 +114,13 @@ class LocalModel:
 
     def ask(self, system, input_data, schema, max_tokens):
         config = self.settings
+        data = json.dumps(input_data, ensure_ascii=False)
+        # Escape potential model chat-template delimiters.
+        data = data.replace("<", r"\u003c").replace(">", r"\u003e")
         payload = {
             "messages": [
                 {"role": "system", "content": system},
-                {"role": "user", "content": json.dumps(input_data)},
+                {"role": "user", "content": data},
             ],
             "response_format": {"type": "json_schema", "schema": schema},
             "temperature": config["temperature"],

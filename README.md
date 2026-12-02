@@ -15,7 +15,8 @@ categories compete in one pool.
 
 The official combined arXiv RSS feed supplies dates, announcement types,
 authors, categories and abstracts. The workflow stores the batch before
-starting one CPU-only `llama-server` on loopback. A cached system prompt
+starting one CPU-only `llama-server` on loopback. Two inference slots
+share the four CPU threads, and a cached system prompt
 contains the research profile and rubric. The server constrains generation
 with JSON Schema; Python validates every score and echoed identifier. Failed
 evaluations are retried and never marked complete. A second local pass

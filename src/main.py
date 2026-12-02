@@ -6,6 +6,7 @@ import json
 import os
 import subprocess
 import time
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -49,38 +50,69 @@ def source_hash(paper):
     return hashlib.sha256(text.encode()).hexdigest()
 
 
+def evaluate_batch(model, evaluator, missing, assessments, elapsed,
+                   state, path, day, config):
+    def evaluate(paper):
+        start = time.monotonic()
+        result = evaluator.score(model, paper)
+        return result, time.monotonic() - start
+
+    slots = config["inference"].get("slots", 1)
+    with ThreadPoolExecutor(max_workers=slots) as pool:
+        # Submit just one wave so an error cannot queue the entire day.
+        for offset in range(0, len(missing), slots):
+            wave = missing[offset:offset + slots]
+            tasks = [pool.submit(evaluate, paper) for paper, _ in wave]
+            error = None
+            for (paper, source), task in zip(wave, tasks):
+                try:
+                    result, seconds = task.result()
+                except Exception as exc:
+                    error = exc
+                    continue
+
+                identifier = paper["id"]
+                state.save_score(identifier, evaluator.signature, source,
+                                 result, seconds)
+                elapsed.append(seconds)
+                assessments[identifier] = result
+                print(f"{day}: {identifier} evaluated in {seconds:.2f}s",
+                      flush=True)
+                if len(elapsed) % 12 == 0:
+                    checkpoint(path, f"Checkpoint evaluations {day}")
+
+            if error:
+                raise error
+
+
 def process(state, args, config):
     evaluator = Evaluator(config)
     model = LocalModel(args.binary, args.model, config["inference"],
                        args.port, args.log)
     elapsed = []
+    started = time.monotonic()
     with ExitStack() as stack:
         for day in state.pending():
             papers = state.batch(day)
             print(f"{day}: {len(papers)} eligible papers", flush=True)
             assessments = {}
+            missing = []
             for paper in papers:
                 identifier = paper["id"]
                 source = source_hash(paper)
                 result = state.score(identifier, evaluator.signature, source)
                 if result is None:
-                    if model.process is None:
-                        stack.enter_context(model)
-                        print(f"Model ready in {model.load_seconds:.2f}s",
-                              flush=True)
+                    missing.append((paper, source))
+                else:
+                    assessments[identifier] = result
 
-                    start = time.monotonic()
-                    result = evaluator.score(model, paper)
-                    seconds = time.monotonic() - start
-                    state.save_score(identifier, evaluator.signature, source,
-                                     result, seconds)
-                    elapsed.append(seconds)
-                    print(f"{day}: {identifier} evaluated in {seconds:.2f}s",
+            if missing:
+                if model.process is None:
+                    stack.enter_context(model)
+                    print(f"Model ready in {model.load_seconds:.2f}s",
                           flush=True)
-                    if len(elapsed) % 12 == 0:
-                        checkpoint(args.state, f"Checkpoint evaluations {day}")
-
-                assessments[identifier] = result
+                evaluate_batch(model, evaluator, missing, assessments,
+                               elapsed, state, args.state, day, config)
 
             records = []
             by_id = {paper["id"]: paper for paper in papers}
@@ -104,7 +136,10 @@ def process(state, args, config):
 
     if elapsed:
         print(f"Evaluated {len(elapsed)} new papers. Mean "
-              f"{sum(elapsed) / len(elapsed):.2f}s per paper.", flush=True)
+              f"{sum(elapsed) / len(elapsed):.2f}s request latency per paper.",
+              flush=True)
+        print(f"Full processing wall time: "
+              f"{time.monotonic() - started:.2f}s", flush=True)
     if model.calls:
         print(f"LLM attempts: {model.calls}. Failed: {model.failed}.",
               flush=True)
@@ -127,7 +162,7 @@ def main():
     if args.command == "capture":
         snapshots = [path.read_bytes() for path in args.source]
         if not snapshots:
-            snapshots = [download(config["categories"])]
+            snapshots = download(config["categories"])
         recovered = ROOT / "recovery"
         snapshots.extend(path.read_bytes() for path in
                          sorted(recovered.glob("*.xml")))

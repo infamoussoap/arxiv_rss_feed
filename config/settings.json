@@ -57,7 +57,7 @@
     "linux_sha256": "7faa96705e8018df9bc479cb7c161daf3a20b3c4ae7a47ae811fa0ae3279183d"
   },
   "inference": {
-    "threads": 4, "context": 8192, "temperature": 0.1, "seed": 27,
+    "threads": 4, "slots": 2, "context": 6144, "temperature": 0.1, "seed": 27,
     "evaluation_tokens": 230, "explanation_tokens": 160,
     "timeout": 180, "attempts": 3
   }
