@@ -114,6 +114,25 @@ class State:
                             (identifier, signature, source,
                              json.dumps(assessment), seconds))
 
+    def merge_evaluations(self, path):
+        self.db.execute("ATTACH DATABASE ? AS checkpoint", (str(path),))
+        try:
+            with self.db:
+                self.db.execute("INSERT OR IGNORE INTO main.evaluations "
+                                "SELECT * FROM checkpoint.evaluations")
+        finally:
+            self.db.execute("DETACH DATABASE checkpoint")
+
+    def trim_evaluations(self, pending):
+        keys = self.db.execute(
+            "SELECT id, signature, source FROM evaluations").fetchall()
+        obsolete = [key for key in keys if key not in pending]
+        with self.db:
+            self.db.executemany("""
+                DELETE FROM evaluations
+                WHERE id=? AND signature=? AND source=?
+            """, obsolete)
+
     def finish(self, day, records):
         with self.db:
             self.db.execute("DELETE FROM recommendations WHERE day=?", (day,))

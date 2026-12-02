@@ -20,7 +20,7 @@ from .rank import rank
 from .state import State
 
 
-def checkpoint(path, message):
+def checkpoint(path, message, branch="feed-state"):
     if os.getenv("CHECKPOINT_GIT") != "1":
         return
 
@@ -40,7 +40,7 @@ def checkpoint(path, message):
         return
     for attempt in range(3):
         command = ["git", "-C", path.parent, "push", "origin",
-                   "HEAD:feed-state"]
+                   f"HEAD:{branch}"]
         if subprocess.run(command, check=False).returncode == 0:
             return
         time.sleep(4 * 2 ** attempt)
@@ -53,14 +53,14 @@ def source_hash(paper):
     return hashlib.sha256(text.encode()).hexdigest()
 
 
-def evaluate_batch(model, evaluator, missing, assessments, elapsed,
-                   state, path, day, config):
+def evaluate_batch(model, evaluator, missing, assessments, elapsed, state,
+                   save, day, settings):
     def evaluate(paper):
         start = time.monotonic()
         result = evaluator.score(model, paper)
         return result, time.monotonic() - start
 
-    slots = config["inference"].get("slots", 1)
+    slots = settings.get("slots", 1)
     with ThreadPoolExecutor(max_workers=slots) as pool:
         # Submit just one wave so an error cannot queue the entire day.
         for offset in range(0, len(missing), slots):
@@ -82,7 +82,7 @@ def evaluate_batch(model, evaluator, missing, assessments, elapsed,
                 print(f"{day}: {identifier} evaluated in {seconds:.2f}s",
                       flush=True)
                 if len(elapsed) % 12 == 0:
-                    checkpoint(path, f"Checkpoint evaluations {day}")
+                    save(f"Checkpoint evaluations {day}")
 
             if error:
                 raise error
@@ -110,12 +110,18 @@ def process(state, args, config):
                     assessments[identifier] = result
 
             if missing:
+                if getattr(args, "require_scores", False):
+                    raise RuntimeError(f"{day}: {len(missing)} missing scores")
                 if model.process is None:
                     stack.enter_context(model)
                     print(f"Model ready in {model.load_seconds:.2f}s",
                           flush=True)
+
+                def save(message):
+                    checkpoint(args.state, message)
+
                 evaluate_batch(model, evaluator, missing, assessments,
-                               elapsed, state, args.state, day, config)
+                               elapsed, state, save, day, config["inference"])
 
             records = []
             by_id = {paper["id"]: paper for paper in papers}
@@ -143,9 +149,73 @@ def process(state, args, config):
               flush=True)
 
 
+def score_shard(state, args, config):
+    evaluator = Evaluator(config)
+    shards = config["shards"]
+    if not 0 <= args.shard < shards:
+        raise ValueError("Shard number is outside the configured range")
+
+    jobs = {}
+    keys = set()
+    for day in state.pending():
+        jobs[day] = []
+        for paper in state.batch(day):
+            identifier = paper["id"]
+            bucket = int(hashlib.sha256(identifier.encode()).hexdigest(), 16)
+            if bucket % shards != args.shard:
+                continue
+
+            source = source_hash(paper)
+            key = (identifier, evaluator.signature, source)
+            if state.score(*key) is None and key not in keys:
+                jobs[day].append((paper, source))
+                keys.add(key)
+
+    branch = f"feed-scores-{args.shard}"
+    path = args.shard_state
+    elapsed = []
+    started = time.monotonic()
+    with closing(State(path)) as scores, ExitStack() as stack:
+        scores.trim_evaluations(keys)
+        model = LocalModel(args.binary, args.model, config["inference"],
+                           args.port, args.log)
+
+        def save(message):
+            checkpoint(path, message, branch)
+
+        try:
+            for day, jobs_for_day in jobs.items():
+                missing = [
+                    (paper, source) for paper, source in jobs_for_day
+                    if scores.score(paper["id"], evaluator.signature,
+                                    source) is None
+                ]
+                print(f"{day} shard {args.shard}: {len(missing)} new "
+                      "evaluations", flush=True)
+                if not missing:
+                    continue
+
+                if model.process is None:
+                    stack.enter_context(model)
+                    print(f"Model ready in {model.load_seconds:.2f}s",
+                          flush=True)
+                evaluate_batch(model, evaluator, missing, {}, elapsed, scores,
+                               save, day, config["inference"])
+        finally:
+            save(f"Save arXiv evaluations from shard {args.shard}")
+
+    total = time.monotonic() - started
+    print(f"Shard {args.shard}: {len(elapsed)} papers in {total:.2f}s. "
+          f"LLM attempts: {model.calls}. Failed: {model.failed}.", flush=True)
+    if elapsed:
+        print(f"Mean request latency: {sum(elapsed) / len(elapsed):.2f}s",
+              flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("capture", "pending", "publish"))
+    commands = ("capture", "pending", "score", "publish")
+    parser.add_argument("command", choices=commands)
     parser.add_argument("--source", action="append", type=Path, default=[])
     parser.add_argument("--state", type=Path, default=Path(".state/state.db"))
     parser.add_argument("--output", type=Path, default=Path("site"))
@@ -153,6 +223,10 @@ def main():
     parser.add_argument("--model", type=Path)
     parser.add_argument("--log", type=Path, default=Path(".cache/llama.log"))
     parser.add_argument("--port", type=int, default=8286)
+    parser.add_argument("--shard", type=int)
+    parser.add_argument("--shard-state", type=Path)
+    parser.add_argument("--merge-scores", nargs="*", type=Path, default=[])
+    parser.add_argument("--require-scores", action="store_true")
     args = parser.parse_args()
 
     config = json.loads((ROOT / "config/settings.json").read_text())
@@ -171,13 +245,19 @@ def main():
                 dates.update(observed)
 
             state.ingest(papers, dates)
+            observed = ", ".join(sorted(dates)) or "no dated batches"
             print(f"Captured {len(papers)} eligible announcements across "
-                  f"{', '.join(sorted(dates)) or 'no dated batches'}", flush=True)
+                  f"{observed}", flush=True)
             checkpoint(args.state, "Capture official arXiv announcements")
         elif args.command == "pending":
             print("true" if any(state.batch(day) for day in state.pending())
                   else "false")
+        elif args.command == "score":
+            score_shard(state, args, config)
         else:
+            for path in args.merge_scores:
+                state.merge_evaluations(path)
+
             try:
                 process(state, args, config)
             finally:

@@ -6,43 +6,28 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
-  pages: write
-  id-token: write
+  contents: read
 
 concurrency:
   group: arxiv-feed
   cancel-in-progress: false
 
 jobs:
-  publish:
+  capture:
     runs-on: ubuntu-24.04
-    timeout-minutes: 330
-    environment:
-      name: github-pages
-      url: https://infamoussoap.github.io/arxiv_rss_feed/feed.xml
-    env:
-      PYTHONUNBUFFERED: '1'
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    outputs:
+      pending: ${{ steps.capture.outputs.pending }}
+      runtime: ${{ steps.capture.outputs.runtime }}
+      shards: ${{ steps.capture.outputs.shards }}
     steps:
       - uses: actions/checkout@v6
       - name: Run functional tests
         run: python3 -m unittest discover -s tests
       - name: Restore durable state branch
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          set +e
-          git ls-remote --exit-code --heads origin refs/heads/feed-state
-          status=$?
-          set -e
-          case "$status" in
-            0)
-              git fetch origin refs/heads/feed-state
-              git worktree add --detach .state FETCH_HEAD
-              ;;
-            2) git worktree add --orphan -b feed-state .state ;;
-            *) exit "$status" ;;
-          esac
+        run: bash tools/checkout_state.sh feed-state .state
       - name: Save official announcements before inference
         id: capture
         env:
@@ -51,30 +36,55 @@ jobs:
           python3 -m src.main capture
           pending=$(python3 -m src.main pending)
           echo "pending=$pending" >> "$GITHUB_OUTPUT"
-          runtime=$(python3 -c 'import hashlib,json; c=json.load(open("config/settings.json")); print(hashlib.sha256(json.dumps([c["model"],c["llama"]],sort_keys=True).encode()).hexdigest())')
-          echo "runtime=$runtime" >> "$GITHUB_OUTPUT"
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import hashlib
+          import json
+          cfg = json.load(open("config/settings.json"))
+          runtime = json.dumps([cfg["model"], cfg["llama"]], sort_keys=True)
+          print(f"runtime={hashlib.sha256(runtime.encode()).hexdigest()}")
+          print(f"shards={json.dumps(list(range(cfg['shards'])))}")
+          PY
+
+  score:
+    needs: capture
+    if: needs.capture.outputs.pending == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.capture.outputs.shards) }}
+    env:
+      CHECKPOINT_GIT: '1'
+      PYTHONUNBUFFERED: '1'
+      SHARD: ${{ matrix.shard }}
+    steps:
+      - uses: actions/checkout@v6
+      - name: Restore captured papers and shard checkpoint
+        run: |
+          bash tools/checkout_state.sh feed-state .state
+          bash tools/checkout_state.sh "feed-scores-$SHARD" .cache-state
       - name: Restore pinned runtime
-        if: steps.capture.outputs.pending == 'true'
         id: cache
         uses: actions/cache/restore@v4
         with:
           path: .cache
-          key: cpu-ubuntu24-x64-v1-${{ steps.capture.outputs.runtime }}
+          key: cpu-ubuntu24-x64-v1-${{ needs.capture.outputs.runtime }}
       - name: Prepare pinned model and llama.cpp
-        if: steps.capture.outputs.pending == 'true'
         run: python3 tools/install_runtime.py
       - name: Cache pinned runtime before inference
-        if: steps.capture.outputs.pending == 'true' && steps.cache.outputs.cache-hit != 'true'
+        if: matrix.shard == 0 && steps.cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: .cache
           key: ${{ steps.cache.outputs.cache-primary-key }}
-      - name: Evaluate every eligible paper and build RSS
-        env:
-          CHECKPOINT_GIT: '1'
+      - name: Evaluate assigned pending papers
         run: |
           release=$(python3 -c 'import json; print(json.load(open("config/settings.json"))["llama"]["release"])')
-          /usr/bin/time -v python3 -m src.main publish \
+          /usr/bin/time -v python3 -m src.main score \
+            --shard "$SHARD" --shard-state .cache-state/state.db \
             --binary ".cache/llama-$release/llama-server" --model .cache/model.gguf
       - name: Report llama.cpp diagnostics on failure
         if: failure()
@@ -82,6 +92,37 @@ jobs:
           if test -f .cache/llama.log; then
             tail -60 .cache/llama.log
           fi
+
+  publish:
+    needs: [capture, score]
+    if: always() && needs.capture.result == 'success' && (needs.score.result == 'success' || needs.score.result == 'skipped')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: https://infamoussoap.github.io/arxiv_rss_feed/feed.xml
+    permissions:
+      contents: write
+      pages: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v6
+      - name: Merge completed evaluations and build RSS
+        env:
+          CHECKPOINT_GIT: '1'
+        run: |
+          bash tools/checkout_state.sh feed-state .state
+          files=()
+          if [[ "${{ needs.capture.outputs.pending }}" == true ]]; then
+            count=$(python3 -c 'import json; print(json.load(open("config/settings.json"))["shards"])')
+            for ((shard=0; shard<count; shard++)); do
+              file="scores-$shard.db"
+              git fetch origin "refs/heads/feed-scores-$shard"
+              git show FETCH_HEAD:state.db > "$file"
+              files+=("$file")
+            done
+          fi
+          python3 -m src.main publish --require-scores --merge-scores "${files[@]}"
       - uses: actions/upload-pages-artifact@v4
         with:
           path: site

@@ -14,7 +14,7 @@ from urllib.error import URLError
 from src.fetch_arxiv import download, parse_feed
 from src.generate_feed import write_site
 from src.inference import DIMENSIONS, evaluation_schema, validate
-from src.main import process, source_hash
+from src.main import process, score_shard, source_hash
 from src.rank import rank
 from src.state import State
 
@@ -194,6 +194,42 @@ class FeedTests(unittest.TestCase):
             later = "2026-12-02"
             state.ingest([dict(paper, day=later, kind="cross")], {later})
             self.assertEqual(state.batch(later), [])
+
+
+    @patch("src.main.checkpoint")
+    def test_shard_checkpoints_merge_without_duplicate_evaluations(self, save):
+        papers, dates = parse_feed(FIXTURE.read_bytes())
+        day = next(iter(dates))
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)
+            parent = State(path / "main.db")
+            self.addCleanup(parent.close)
+            parent.ingest(papers, dates)
+            args = SimpleNamespace(
+                state=path / "main.db", binary="mock", model=None, port=1,
+                log=path / "mock.log", require_scores=True)
+
+            with self.assertRaises(RuntimeError):
+                process(parent, args, SETTINGS)
+
+            with patch("src.main.LocalModel") as local, patch(
+                    "src.main.Evaluator") as evaluation:
+                local.return_value.process = None
+                local.return_value.load_seconds = 0
+                judge = evaluation.return_value
+                judge.signature = "slim"
+                judge.score.side_effect = lambda _, p: assessment(p["id"])
+                for shard in range(SETTINGS["shards"]):
+                    args.shard = shard
+                    args.shard_state = path / f"scores-{shard}.db"
+                    score_shard(parent, args, SETTINGS)
+                    parent.merge_evaluations(args.shard_state)
+
+                self.assertEqual(judge.score.call_count, len(papers))
+                process(parent, args, SETTINGS)
+                self.assertEqual(judge.score.call_count, len(papers))
+                self.assertEqual(len(parent.recommendations(day)), len(papers))
+                self.assertEqual(parent.pending(), [])
 
 
 

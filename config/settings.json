@@ -2,6 +2,7 @@
   "categories": ["math.NA", "math.OC", "stat.CO", "stat.ME"],
   "feed_url": "https://infamoussoap.github.io/arxiv_rss_feed/feed.xml",
   "retention_days": 45,
+  "shards": 4,
   "regular_limit": 10,
   "min_relevance": 7,
   "regular_weights": {

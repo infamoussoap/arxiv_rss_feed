@@ -13,27 +13,24 @@ categories compete in one pool.
 
 ## Pipeline
 
-The official combined arXiv RSS feed supplies dates, announcement types,
-authors, categories and abstracts. The workflow stores the batch before
-starting one CPU-only `llama-server` on loopback. Two inference slots
-share the four CPU threads, and a cached system prompt
-contains the research profile and rubric. The server constrains generation
-with JSON Schema; Python validates every score and echoed identifier. Failed
-evaluations are retried and never marked complete. The feed presents the
-original metadata and abstract with the recommendation type.
+One capture job reads the official combined RSS feed and saves the batch
+before inference. Four standard CPU jobs receive disjoint groups by hashing
+canonical IDs for workload distribution. Each starts one loopback
+`llama-server` with two inference slots and a cached profile prefix.
+The server constrains generation with JSON Schema; Python validates each
+score and echoed identifier. The independent ranking job merges validated
+scores across all four arXiv categories. It requires a score for every
+eligible paper before publishing the RSS feed and index.
 
-An SQLite file on the public `feed-state` branch stores pending batches,
-raw descriptive metadata, evaluated scores, model/prompt fingerprints, and
-the recommendation history. Completed batches older than 60 days (or the
-feed retention period when longer) move to compressed daily archives on that
-branch. The active database retains canonical IDs for deduplication. A transaction commits each score locally, and
-the workflow pushes the file every 12 successful evaluations, on failure
-when possible, and after completing each batch. A hard runner termination
-can cost up to 11 completed evaluations since the last checkpoint. Completed
-papers are not re-evaluated on subsequent cross-lists. A batch's rankings
-change only if additional eligible papers arrive for its announcement date.
-RSS and the index deploy only after processing succeeds. A failed run leaves
-the previous Pages deployment serving.
+The public `feed-state` branch keeps descriptive metadata, model/prompt
+fingerprints, scores and recommendations in SQLite. Each worker checkpoints
+its scores on a separate `feed-scores-N` branch every 12 evaluations and on
+failure when possible. The next run resumes missing work. On hard
+termination, up to 11 completed evaluations per worker may be lost since its
+last checkpoint. Completed batches older than 60 days (or the feed retention
+period when longer) move to compressed daily archives on `feed-state`; the
+active database retains canonical IDs. The previous Pages deployment
+continues serving during a failed run.
 
 ## Ranking
 
@@ -67,8 +64,8 @@ workflow restores the pinned binary and weights from cache when available.
 1. Use a public repository and enable Actions. Under **Settings → Pages →
    Build and deployment → Source**, choose **GitHub Actions**.
 2. Under **Actions → Update personalised arXiv feed**, choose **Run workflow**
-   on the default branch. Keep the `feed-state` branch writable to this
-   repository's Actions token.
+   on the default branch. Keep the `feed-state` and `feed-scores-*` branches
+   writable to the repository's Actions token.
 3. Open the feed link in the Pages environment and add it to your reader.
 
 The action polls at 01:17, 07:17 and 13:17 US Eastern time, using
