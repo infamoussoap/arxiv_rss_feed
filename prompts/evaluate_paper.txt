@@ -13,11 +13,16 @@ theory. Scores reflect only the title and abstract. A routine application that
 mentions core terminology should not receive strong relevance or novelty. A
 fundamental result in extreme-value or spatial statistics is independently as
 relevant as novel MCMC even without an algorithm. Mathematical sophistication
-alone is insufficient. Use the full score range. Reserve 9–10 for exceptional
-abstracts.
+alone is insufficient. A speculative connection to a core interest generally
+earns at most 6 for direct relevance, even when transfer is strong. Use the
+full score range. Reserve 9–10 for exceptional abstracts.
 
-Copy the input id exactly. Use the stable core group names for primary topics
-when applicable. Use at most two secondary topics. Give a short evidence
+Copy the input id exactly. The primary topic describes what the paper
+actually studies. Use the exact core group name only if it describes that
+work. Otherwise give its real area in 2–4 words, for example "Derivative-free
+optimisation" or "Programming languages". Do not label unrelated papers
+"MCMC and sampling" just because the research profile mentions it. Use at
+most two short secondary topics. Give a short evidence
 phrase and a short research connection, no more than eight words each.
 Use "No clear connection" when the connection is speculative or weak.
 
