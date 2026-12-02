@@ -11,7 +11,6 @@ DIMENSIONS = ("relevance", "novelty", "transfer", "depth", "potential")
 SCORE = {"type": "integer", "minimum": 0, "maximum": 10}
 SHORT = {"type": "string", "minLength": 1, "maxLength": 180}
 EVIDENCE = {"type": "string", "minLength": 1, "maxLength": 130}
-EXPLANATION = {"type": "string", "minLength": 25, "maxLength": 800}
 
 
 def object_schema(properties):

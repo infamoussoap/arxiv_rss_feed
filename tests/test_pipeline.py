@@ -101,7 +101,6 @@ class FeedTests(unittest.TestCase):
     def test_rss_content_order_and_escape(self):
         paper = parse_feed(FIXTURE.read_bytes())[0][0]
         paper.update(title="X & α", abstract="A < B\nNext & full",
-                     explanation="<script>evidence</script>",
                      label="Discovery — Mathematical insight")
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp)
@@ -109,7 +108,7 @@ class FeedTests(unittest.TestCase):
             item = ET.parse(path / "feed.xml").find("channel/item")
             body = item.findtext("description")
             fields = ["Authors", "Category", "Recommendation type",
-                      "Why suggested", "Abstract"]
+                      "Abstract"]
             self.assertEqual(sorted(fields, key=body.index), fields)
             self.assertIn("A &lt; B<br>\nNext &amp; full", body)
             self.assertNotIn("<script>", body)
@@ -153,7 +152,6 @@ class FeedTests(unittest.TestCase):
                                                    source_hash(values[0])))
                 judge.score.reset_mock(side_effect=True)
                 judge.score.return_value = assessment(values[1]["id"])
-                judge.explain.return_value = "The proposed contribution."
                 process(resumed, args, SETTINGS)
                 self.assertEqual(judge.score.call_count, 1)
                 self.assertEqual(resumed.pending(), [])

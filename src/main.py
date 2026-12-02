@@ -120,17 +120,12 @@ def process(state, args, config):
             records = []
             by_id = {paper["id"]: paper for paper in papers}
             for identifier, slot in rank(assessments, config):
-                if model.process is None:
-                    stack.enter_context(model)
                 paper = by_id[identifier]
-                explanation = evaluator.explain(model, paper,
-                                                assessments[identifier], slot)
                 label = "Personalised recommendation"
                 if slot != "regular":
                     label = "Discovery — " + config["discovery"][slot]["label"]
 
-                records.append(dict(paper, label=label, slot=slot,
-                                    explanation=explanation))
+                records.append(dict(paper, label=label, slot=slot))
 
             state.finish(day, records)
             checkpoint(args.state, f"Complete arXiv announcements {day}")

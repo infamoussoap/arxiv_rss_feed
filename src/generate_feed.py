@@ -16,12 +16,10 @@ def item_html(entry):
     authors = escape(", ".join(entry["authors"]))
     categories = escape(", ".join(entry["categories"]))
     label = escape(entry["label"])
-    explanation = escape(entry["explanation"])
     abstract = escape(entry["abstract"]).replace("\n", "<br>\n")
     return (f"<p><strong>Authors</strong> {authors}</p>"
             f"<p><strong>Category</strong> {categories}</p>"
             f"<p><strong>Recommendation type</strong> {label}</p>"
-            f"<h3>Why suggested</h3><p>{explanation}</p>"
             f"<h3>Abstract</h3><p>{abstract}</p>")
 
 

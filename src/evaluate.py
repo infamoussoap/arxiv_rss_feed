@@ -4,7 +4,7 @@ import hashlib
 import json
 from pathlib import Path
 
-from .inference import EXPLANATION, evaluation_schema, object_schema
+from .inference import evaluation_schema
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -19,11 +19,12 @@ class Evaluator:
         rubric = "\n".join(f"{key}: {entry['rubric']}" for key, entry
                            in settings["discovery"].items())
         evaluate = (ROOT / "prompts/evaluate_paper.txt").read_text()
-        explain = (ROOT / "prompts/explain_recommendation.txt").read_text()
         self.system = f"{evaluate}\n{profile}\n## Discovery rubric\n{rubric}"
-        self.explanation = f"{explain}\n{profile}"
+        inference = settings["inference"].copy()
+        # Old configs included an unused display-explanation token budget.
+        inference.setdefault("explanation_tokens", 160)
         signature = [self.system, settings["model"], settings["llama"],
-                     settings["inference"],
+                     inference,
                      evaluation_schema("identifier", settings["discovery"])]
         self.signature = hashlib.sha256(
             json.dumps(signature, sort_keys=True).encode()).hexdigest()
@@ -34,19 +35,3 @@ class Evaluator:
         tokens = self.settings["inference"]["evaluation_tokens"]
         metadata = {key: paper[key] for key in ("id", "title", "abstract")}
         return model.ask(self.system, metadata, schema, tokens)
-
-    def explain(self, model, paper, assessment, slot):
-        types = self.settings["discovery"]
-        description = types[slot]["rubric"] if slot in types else (
-            "A substantive contribution in the reader's research interests.")
-        metadata = {
-            "title": paper["title"], "abstract": paper["abstract"],
-            "recommendation": types[slot]["label"] if slot in types
-            else "Personalised recommendation",
-            "rubric": description, "evidence": assessment["evidence"],
-            "connection": assessment["connection"],
-        }
-        schema = object_schema({"explanation": EXPLANATION})
-        tokens = self.settings["inference"]["explanation_tokens"]
-        return model.ask(self.explanation, metadata, schema, tokens)[
-            "explanation"]

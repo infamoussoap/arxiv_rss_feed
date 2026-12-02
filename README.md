@@ -19,8 +19,8 @@ starting one CPU-only `llama-server` on loopback. Two inference slots
 share the four CPU threads, and a cached system prompt
 contains the research profile and rubric. The server constrains generation
 with JSON Schema; Python validates every score and echoed identifier. Failed
-evaluations are retried and never marked complete. A second local pass
-writes a short explanation for each selected recommendation.
+evaluations are retried and never marked complete. The feed presents the
+original metadata and abstract with the recommendation type.
 
 An SQLite file on the public `feed-state` branch stores pending batches,
 raw descriptive metadata, evaluated scores, model/prompt fingerprints, and

@@ -58,7 +58,7 @@
   },
   "inference": {
     "threads": 4, "slots": 2, "context": 6144, "temperature": 0.1, "seed": 27,
-    "evaluation_tokens": 230, "explanation_tokens": 160,
+    "evaluation_tokens": 230,
     "timeout": 180, "attempts": 3
   }
 }
