@@ -22,7 +22,6 @@ jobs:
       name: github-pages
       url: https://infamoussoap.github.io/arxiv_rss_feed/feed.xml
     env:
-      CHECKPOINT_GIT: '1'
       PYTHONUNBUFFERED: '1'
     steps:
       - uses: actions/checkout@v6
@@ -46,6 +45,8 @@ jobs:
           esac
       - name: Save official announcements before inference
         id: capture
+        env:
+          CHECKPOINT_GIT: '1'
         run: |
           python3 -m src.main capture
           pending=$(python3 -m src.main pending)
@@ -69,6 +70,8 @@ jobs:
           path: .cache
           key: ${{ steps.cache.outputs.cache-primary-key }}
       - name: Evaluate every eligible paper and build RSS
+        env:
+          CHECKPOINT_GIT: '1'
         run: |
           release=$(python3 -c 'import json; print(json.load(open("config/settings.json"))["llama"]["release"])')
           /usr/bin/time -v python3 -m src.main publish \

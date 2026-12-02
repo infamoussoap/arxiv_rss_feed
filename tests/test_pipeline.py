@@ -119,7 +119,8 @@ class FeedTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 write_site(path, [paper, paper], SETTINGS["feed_url"])
 
-    def test_resume_after_one_inference_failure(self):
+    @patch("src.main.checkpoint")
+    def test_resume_after_one_inference_failure(self, checkpoint):
         papers, days = parse_feed(FIXTURE.read_bytes())
         day = next(iter(days))
         values = sorted(papers, key=lambda paper: paper["id"])
@@ -157,6 +158,8 @@ class FeedTests(unittest.TestCase):
                 self.assertEqual(judge.score.call_count, 1)
                 self.assertEqual(resumed.pending(), [])
                 self.assertEqual(len(resumed.recommendations(day)), 2)
+                checkpoint.assert_called_once_with(
+                    path, f"Complete arXiv announcements {day}")
 
                 later = "2026-12-03"
                 cross = dict(values[0], day=later, kind="cross")
