@@ -1,0 +1,33 @@
+name: Rebuild arXiv website from saved results
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: arxiv-feed
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: https://infamoussoap.github.io/arxiv_rss_feed/feed.xml
+    steps:
+      - uses: actions/checkout@v6
+      - name: Run functional tests
+        run: python3 -m unittest discover -s tests
+      - name: Build Pages from saved results
+        run: |
+          bash tools/checkout_state.sh feed-state .state
+          test -s .state/state.db
+          python3 -m src.main render
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: site
+      - uses: actions/deploy-pages@v4

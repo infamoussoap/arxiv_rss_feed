@@ -88,10 +88,11 @@ python3 -m src.main publish
 For the publish command, inject `CLAUDE_CODE_OAUTH_TOKEN` into the environment
 through your secret manager. The output is in `site/`.
 
-To deploy a layout change from completed batches, select `render_only` when
-dispatching the workflow. Locally, run `python3 -m src.main render --state
-path/to/state.db` against an existing checkpoint. This mode uses saved scores
-and summaries and skips arXiv retrieval and Claude inference.
+To deploy a layout change from completed batches, run **Rebuild arXiv
+website from saved results** from the Actions tab. Locally, run
+`python3 -m src.main render --state path/to/state.db` against an existing
+checkpoint. This mode uses saved scores and summaries and skips arXiv
+retrieval and Claude inference.
 
 arXiv's RSS endpoint serves the current snapshot. If a run misses a date,
 check the official announcement schedule and replay a saved XML snapshot
