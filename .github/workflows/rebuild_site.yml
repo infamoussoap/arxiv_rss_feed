@@ -8,6 +8,7 @@ on:
         default: false
 
 permissions:
+  actions: read
   contents: write
   pages: write
   id-token: write
@@ -46,7 +47,11 @@ jobs:
       - name: Build Pages from saved results
         if: ${{ ! inputs.tag_applications }}
         run: python3 -m src.main render
-      - uses: actions/upload-pages-artifact@v4
+      - uses: actions/upload-pages-artifact@v5.0.0
         with:
           path: site
-      - uses: actions/deploy-pages@v4
+      - name: Wait for GitHub Pages artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash tools/wait_for_pages_artifact.sh
+      - uses: actions/deploy-pages@v5.0.1
