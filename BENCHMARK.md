@@ -1,4 +1,8 @@
-# Inference and recommendation benchmark
+# Historical CPU inference benchmark
+
+These measurements apply to the former local Qwen implementation. The
+current workflow uses Claude Haiku 5.5 through Claude Code. End-to-end
+Claude timing requires a configured subscription OAuth secret.
 
 Qwen3-4B-Instruct-2507 Q4_K_M (2,497,280,448 bytes) and llama.cpp
 b12911 ran on four CPU threads with GPU offloading disabled. The archived
@@ -30,11 +34,6 @@ in eight seconds in that particular pilot. An observed subsequent cache hit
 restored approximately 2.47 GB in about 39 seconds, including extraction.
 The cache avoids repeated origin downloads and preserves the pinned assets
 across otherwise independent runners. It does not guarantee a faster transfer.
-
-Run **Benchmark CPU inference** in Actions for a repeatable same-runner
-comparison. It uses the same eight regularly spaced identifiers from the
-saved announcement and reports startup, wall time and peak RSS for each
-slot count.
 
 The local RSS integration run produced eight recommendations from the
 12-paper smoke set. XML checks confirmed stable unique GUIDs, original

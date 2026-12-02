@@ -1,4 +1,4 @@
-"""Build prompts from the edited profile and evaluate untrusted metadata."""
+"""Evaluate batches of untrusted arXiv metadata with a shared profile."""
 
 import hashlib
 import json
@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 class Evaluator:
-    """Use a shared prompt prefix across each inference pass."""
+    """Prepare the rubric and fingerprint scores by model and prompt."""
 
     def __init__(self, settings):
         self.settings = settings
@@ -20,18 +20,14 @@ class Evaluator:
                            in settings["discovery"].items())
         evaluate = (ROOT / "prompts/evaluate_paper.txt").read_text()
         self.system = f"{evaluate}\n{profile}\n## Discovery rubric\n{rubric}"
-        inference = settings["inference"].copy()
-        # Old configs included an unused display-explanation token budget.
-        inference.setdefault("explanation_tokens", 160)
-        signature = [self.system, settings["model"], settings["llama"],
-                     inference,
-                     evaluation_schema("identifier", settings["discovery"])]
+        signature = [self.system, settings["claude"]["model"],
+                     evaluation_schema(["id"], settings["discovery"])]
         self.signature = hashlib.sha256(
             json.dumps(signature, sort_keys=True).encode()).hexdigest()
 
-    def score(self, model, paper):
-        identifier = paper["id"]
-        schema = evaluation_schema(identifier, self.settings["discovery"])
-        tokens = self.settings["inference"]["evaluation_tokens"]
-        metadata = {key: paper[key] for key in ("id", "title", "abstract")}
-        return model.ask(self.system, metadata, schema, tokens)
+    def score(self, model, papers):
+        identifiers = [paper["id"] for paper in papers]
+        schema = evaluation_schema(identifiers, self.settings["discovery"])
+        metadata = [{key: paper[key] for key in ("id", "title", "abstract")}
+                    for paper in papers]
+        return model.ask(self.system, metadata, schema)

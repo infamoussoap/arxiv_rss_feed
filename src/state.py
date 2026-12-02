@@ -107,31 +107,14 @@ class State:
         """, (identifier, signature, source)).fetchone()
         return json.loads(row[0]) if row else None
 
-    def save_score(self, identifier, signature, source, assessment, seconds):
+    def save_scores(self, rows):
         with self.db:
-            self.db.execute("INSERT OR REPLACE INTO evaluations "
-                            "VALUES(?,?,?,?,?)",
-                            (identifier, signature, source,
-                             json.dumps(assessment), seconds))
-
-    def merge_evaluations(self, path):
-        self.db.execute("ATTACH DATABASE ? AS checkpoint", (str(path),))
-        try:
-            with self.db:
-                self.db.execute("INSERT OR IGNORE INTO main.evaluations "
-                                "SELECT * FROM checkpoint.evaluations")
-        finally:
-            self.db.execute("DETACH DATABASE checkpoint")
-
-    def trim_evaluations(self, pending):
-        keys = self.db.execute(
-            "SELECT id, signature, source FROM evaluations").fetchall()
-        obsolete = [key for key in keys if key not in pending]
-        with self.db:
-            self.db.executemany("""
-                DELETE FROM evaluations
-                WHERE id=? AND signature=? AND source=?
-            """, obsolete)
+            self.db.executemany("INSERT OR REPLACE INTO evaluations "
+                                "VALUES(?,?,?,?,?)",
+                                [(identifier, signature, source,
+                                  json.dumps(assessment), seconds)
+                                 for identifier, signature, source,
+                                 assessment, seconds in rows])
 
     def finish(self, day, records):
         with self.db:

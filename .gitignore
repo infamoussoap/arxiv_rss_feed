@@ -4,5 +4,3 @@ __pycache__/
 site/
 .venv/
 *.gguf
-.cache-state/
-scores-*.db

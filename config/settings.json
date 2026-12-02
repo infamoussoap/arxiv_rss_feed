@@ -2,7 +2,7 @@
   "categories": ["math.NA", "math.OC", "stat.CO", "stat.ME"],
   "feed_url": "https://infamoussoap.github.io/arxiv_rss_feed/feed.xml",
   "retention_days": 45,
-  "shards": 4,
+  "web_days": 7,
   "regular_limit": 10,
   "min_relevance": 7,
   "regular_weights": {
@@ -47,19 +47,10 @@
       }
     }
   },
-  "model": {
-    "repository": "lmstudio-community/Qwen3-4B-Instruct-2507-GGUF",
-    "revision": "4edb920b6f14e3b9284d4502a6485103d72cde05",
-    "filename": "Qwen3-4B-Instruct-2507-Q4_K_M.gguf",
-    "sha256": "8cdb57cbb880d313736a9bc4e3d3d2485f145b5e19cf33783746e753e82641fc"
-  },
-  "llama": {
-    "release": "b12911",
-    "linux_sha256": "7faa96705e8018df9bc479cb7c161daf3a20b3c4ae7a47ae811fa0ae3279183d"
-  },
-  "inference": {
-    "threads": 4, "slots": 2, "context": 6144, "temperature": 0.1, "seed": 27,
-    "evaluation_tokens": 230,
-    "timeout": 180, "attempts": 3
+  "claude": {
+    "model": "claude-haiku-5-5",
+    "batch_size": 12,
+    "attempts": 2,
+    "timeout": 150
   }
 }

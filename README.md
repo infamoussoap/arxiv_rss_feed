@@ -1,139 +1,89 @@
-# Personalised arXiv RSS feed
+# arXiv Reading List
 
-Subscribe in your RSS reader using
-[feed.xml](https://infamoussoap.github.io/arxiv_rss_feed/feed.xml).
-[The Pages index](https://infamoussoap.github.io/arxiv_rss_feed/) shows the
-latest recommendations and the update time.
+A personalised reading list for `math.NA`, `math.OC`, `stat.CO` and
+`stat.ME`, inspired by [Stat arXiv](https://github.com/emanuelealiverti/arxiv_rss).
+The [GitHub Pages reading list](https://infamoussoap.github.io/arxiv_rss_feed/)
+shows the last seven calendar days, grouped by announcement date, with a
+longer archive and expandable original abstracts. Add
+[feed.xml](https://infamoussoap.github.io/arxiv_rss_feed/feed.xml)
+to your RSS reader to subscribe once Pages has been deployed.
 
-Every new submission and cross-list across `math.NA`, `math.OC`, `stat.CO`
-and `stat.ME` is eligible. The pipeline evaluates every distinct eligible
-paper using its complete title and abstract; the LLM is the sole source of
-relevance and suitability judgments. Replacements are skipped. All monitored
-categories compete in one pool.
+## How it works
 
-## Pipeline
+1. GitHub Actions retrieves official arXiv RSS on weekdays at 02:17
+   US Eastern time, after the overnight feed refresh.
+2. Claude Haiku 5.5 scores every distinct new paper and cross-list with its
+   full title and abstract. One low-effort request scores a batch of up to 12
+   papers. The pipeline validates the scores and requires exactly one score
+   record for every paper in the batch.
+3. All categories compete for up to ten regular recommendations and four
+   discovery picks per announcement day. The pipeline preserves the original
+   authors, categories, abstract, and canonical arXiv link.
+4. A single job saves validated scores to `feed-state` after each request and
+   deploys the reading list, archive, and RSS to GitHub Pages. A failed or
+   interrupted evaluation leaves the last deployment serving. A rerun
+   resumes from the most recent validated score checkpoint.
 
-One capture job reads the official combined RSS feed and saves the batch
-before inference. Four standard CPU jobs receive disjoint groups by hashing
-canonical IDs for workload distribution. Each starts one loopback
-`llama-server` with two inference slots and a cached profile prefix.
-The server constrains generation with JSON Schema; Python validates each
-score and echoed identifier. The independent ranking job merges validated
-scores across all four arXiv categories. It requires a score for every
-eligible paper before publishing the RSS feed and index.
+The website homepage keeps seven days. The RSS and public archive default
+to 45 days. Neither includes a “Why suggested” section. The profile,
+checkpoint data, archives and published feed are public.
 
-The public `feed-state` branch keeps descriptive metadata, model/prompt
-fingerprints, scores and recommendations in SQLite. Each worker checkpoints
-its scores on a separate `feed-scores-N` branch every 12 evaluations and on
-failure when possible. The next run resumes missing work. On hard
-termination, up to 11 completed evaluations per worker may be lost since its
-last checkpoint. Completed batches older than 60 days (or the feed retention
-period when longer) move to compressed daily archives on `feed-state`; the
-active database retains canonical IDs. The previous Pages deployment
-continues serving during a failed run.
+## Connect Claude Pro
 
-## Ranking
+The workflow uses Claude Haiku 5.5 through Claude Code subscription OAuth.
+Anthropic lists it as its lowest-cost Claude model. GitHub runs use your
+Claude Code subscription allowance, so they share your plan limits. Keep
+Claude usage credits disabled if you want the workflow to stay within your
+subscription allowance. The workflow stops on a quota or authentication
+error. GitHub's standard runners and Pages are free for this public repository.
 
-Regular recommendations require direct relevance of at least 7 and use a
-weighted mean: 50% relevance, 15% novelty, 15% transferability, 10% depth
-and 10% research potential. Up to 10 papers qualify. Each repeated LLM
-primary topic incurs a small penalty, waived for an exceptional weighted
-score of at least 8.8. No category receives a quota.
+1. Run `claude setup-token` in a terminal and authorize it using your Claude
+   Pro account. Save the resulting token as
+   [the repository's `CLAUDE_CODE_OAUTH_TOKEN` Actions secret](https://github.com/infamoussoap/arxiv_rss_feed/settings/secrets/actions).
+2. In **Settings → Pages → Source**, select **GitHub Actions**. The pipeline
+   calls Claude Code directly, so its worker needs only the subscription
+   token. Anthropic's separate `/install-github-app` flow sets up the Claude
+   GitHub App for workflows using `anthropics/claude-code-action`.
+3. Enable **Update personalised arXiv feed** in the Actions tab and run it
+   manually on the default branch to verify the first update. Successful
+   runs publish the URL above. The enabled workflow then runs on schedule.
 
-Discovery uses a base mix of 10% relevance, 20% novelty, 30% transfer,
-15% depth and 25% research potential. Each slot blends its base mix at
-45% with the slot's LLM suitability at 55%. A suitability score of 7 is
-required by default. Mathematical insight gives depth 40% of the base mix,
-and the wildcard favours novelty and requires relevance of at most 6.
-The four slots compete jointly over papers outside the regular list using a
-64-candidate beam search. It maximises filled credible slots first, then
-combined utility, with a penalty for repeating the LLM's primary topic.
-Empty slots are allowed. Topics are model-generated, so variations in
-wording can weaken the diversity penalty.
+[Claude subscription authentication](https://code.claude.com/docs/en/authentication#generate-a-long-lived-token)
+· [Claude Haiku 5.5](https://platform.claude.com/docs/en/models/haiku-5-5/overview)
+· [Claude GitHub App setup](https://code.claude.com/docs/en/github-actions)
 
-Edit [config/research_profile.md](config/research_profile.md) for interests
-or [config/settings.json](config/settings.json) for categories, ranking,
-slot names/rubrics/thresholds, retention, model and inference settings.
-Changes apply to pending and future batches. Update the model repository,
-immutable revision, GGUF filename and SHA-256 together. When updating
-llama.cpp, specify the release tag and matching Linux x64 SHA-256. The
-workflow restores the pinned binary and weights from cache when available.
+## Tune the shortlist
 
-## GitHub setup
+Edit [the research profile](config/research_profile.md) to describe your
+interests and [settings.json](config/settings.json) to change category
+coverage, ranking settings, model, batch size and retention.
 
-1. Use a public repository and enable Actions. Under **Settings → Pages →
-   Build and deployment → Source**, choose **GitHub Actions**.
-2. Under **Actions → Update personalised arXiv feed**, choose **Run workflow**
-   on the default branch. Keep the `feed-state` and `feed-scores-*` branches
-   writable to the repository's Actions token.
-3. Open the feed link in the Pages environment and add it to your reader.
+Regular recommendations require a direct relevance score of at least 7.
+The weights are 50% relevance, 15% novelty, 15% transferability, 10% depth
+and 10% research potential. Discovery blends a separate weighted score
+with the model's suitability for each slot. Mathematical insight weights
+depth more heavily. The wildcard weights originality and intentionally
+looks beyond highly relevant papers. The discovery assignment favours
+distinct papers and topics, and leaves a slot empty if no paper qualifies.
 
-The action polls at 01:17, 07:17 and 13:17 US Eastern time, using
-`America/New_York` for daylight saving. These are 06:17, 12:17 and 18:17
-UTC in US winter and 05:17, 11:17 and 17:17 UTC in US summer. UK local time
-equals UTC in GMT and is one hour ahead of UTC in BST. The first poll
-follows the RSS refresh that arXiv documents for around midnight Eastern.
-RSS `pubDate` is the batch date, distinct from an article's submission
-date. Repeated snapshots and empty days are safe.
+## Local run and recovery
 
-The service uses standard Linux GitHub-hosted runners for a public repository,
-public GitHub Pages, and freely downloadable Apache-2.0 Qwen weights. GitHub
-Actions uses its built-in repository token. There are no paid inference
-endpoints, GPUs, subscriptions, or personal API keys. GitHub's public-repo
-and Pages limits and policies still apply. The research profile, recommendation
-history, evaluations on the state branch, and published RSS are public.
-
-## Local run
-
-Python 3.11+ and the standard library are sufficient. Run the tests with
-`python3 -m unittest discover -s tests -v`. On Linux x64, download the pinned
-assets with `python3 tools/install_runtime.py`. On other platforms, use the
-same release's compatible `llama-server` and the pinned GGUF, and supply
-their paths.
+Use Python 3.11+ and Claude Code. The pipeline also works on a saved official
+arXiv XML snapshot, which can be supplied as `capture --source path.xml`.
 
 ```sh
+python3 -m unittest discover -s tests -v
 python3 -m src.main capture
-python3 -m src.main publish \
-  --binary .cache/llama-b12911/llama-server --model .cache/model.gguf
+python3 -m src.main publish
 ```
 
-Pass `--source path/to/official-snapshot.xml` to capture from a saved
-announcement. Local state lives in `.state/state.db`. The generated RSS and
-index live in `site/`.
+For the publish command, inject `CLAUDE_CODE_OAUTH_TOKEN` into the environment
+through your secret manager. The output is in `site/`.
 
-## Failures and recovery
+arXiv's RSS endpoint serves the current snapshot. If a run misses a date,
+check the official announcement schedule and replay a saved XML snapshot
+from `recovery/` if available. The next successful run will resume incomplete
+batches from the public state branch. A manually disabled workflow can be
+re-enabled in the Actions tab. [arXiv RSS behaviour](https://info.arxiv.org/help/rss.html)
 
-- If inference fails, inspect the failed workflow's logs and run it again.
-  Stored scores are reused when the input and profile/model fingerprint
-  match. The model file checksum is checked when downloading an uncached
-  copy. A corrupt runtime cache can be deleted in GitHub Actions settings.
-- The RSS endpoint is a current snapshot. The workflow warns about gaps
-  between observed Monday–Friday batch dates. A gap can be an arXiv holiday
-  or deferral, so confirm it against arXiv's announcement schedule and status.
-  Obtain a saved official RSS snapshot for that day and place it in
-  `recovery/*.xml`, then rerun. For a local replay use `capture --source`.
-  Once arXiv rolls the feed forward, reconstructing the exact historical
-  batch and its cross-lists requires a saved snapshot. The arXiv submission
-  API's timestamps cannot establish the original announcement batch.
-- A README or configuration change does not automatically publish. Run the
-  workflow manually or wait for the next scheduled execution. GitHub can
-  disable schedules after 60 days of public-repository inactivity. If this
-  happens, re-enable the schedule in Actions.
-
-## Benchmarks and quality
-
-The source snapshot dated 2026-12-01 contained 363 announcement entries
-and 204 distinct new submissions or cross-lists. Benchmark results and
-abstract-based quality observations are recorded in [BENCHMARK.md](BENCHMARK.md).
-Runtime depends on the number and length of abstracts and the assigned CPU.
-The single-runner pilot projected above one hour. The parallel jobs
-keep the same model and the same full-batch ranking.
-An abstract-only score is a reading signal, not a verified judgment about
-the paper's originality, correctness or mathematical results.
-
-Sources: [arXiv RSS](https://info.arxiv.org/help/rss.html),
-[announcement schedule](https://info.arxiv.org/help/availability.html),
-[arXiv API terms](https://info.arxiv.org/help/api/tou.html),
-[Qwen model](https://huggingface.co/Qwen/Qwen3-4B-Instruct-2507),
-[pinned Qwen GGUF](https://huggingface.co/lmstudio-community/Qwen3-4B-Instruct-2507-GGUF/tree/4edb920b6f14e3b9284d4502a6485103d72cde05),
-[pinned llama.cpp CPU release](https://github.com/ggml-org/llama.cpp/releases/tag/b12911).
+[Historical local Qwen benchmark](BENCHMARK.md)
