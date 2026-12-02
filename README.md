@@ -24,7 +24,9 @@ writes a short explanation for each selected recommendation.
 
 An SQLite file on the public `feed-state` branch stores pending batches,
 raw descriptive metadata, evaluated scores, model/prompt fingerprints, and
-the recommendation history. A transaction commits each score locally, and
+the recommendation history. Completed batches older than 60 days (or the
+feed retention period when longer) move to compressed daily archives on that
+branch. The active database retains canonical IDs for deduplication. A transaction commits each score locally, and
 the workflow pushes the file every 12 successful evaluations, on failure
 when possible, and after completing each batch. A hard runner termination
 can cost up to 11 completed evaluations since the last checkpoint. Completed

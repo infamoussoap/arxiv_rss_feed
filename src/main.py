@@ -7,7 +7,7 @@ import os
 import subprocess
 import time
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import ExitStack
+from contextlib import ExitStack, closing
 from datetime import datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -24,7 +24,10 @@ def checkpoint(path, message):
     if os.getenv("CHECKPOINT_GIT") != "1":
         return
 
-    subprocess.run(["git", "-C", path.parent, "add", "--", path.name],
+    files = [path.name]
+    if (path.parent / "archive").exists():
+        files.append("archive")
+    subprocess.run(["git", "-C", path.parent, "add", "--", *files],
                    check=True)
     command = ["git", "-C", path.parent, "diff", "--cached", "--quiet"]
     if subprocess.run(command, check=False).returncode:
@@ -158,38 +161,41 @@ def main():
     args = parser.parse_args()
 
     config = json.loads((ROOT / "config/settings.json").read_text())
-    state = State(args.state)
-    if args.command == "capture":
-        snapshots = [path.read_bytes() for path in args.source]
-        if not snapshots:
-            snapshots = download(config["categories"])
-        recovered = ROOT / "recovery"
-        snapshots.extend(path.read_bytes() for path in
-                         sorted(recovered.glob("*.xml")))
-        papers, dates = [], set()
-        for snapshot in snapshots:
-            found, observed = parse_feed(snapshot)
-            papers.extend(found)
-            dates.update(observed)
+    with closing(State(args.state)) as state:
+        if args.command == "capture":
+            snapshots = [path.read_bytes() for path in args.source]
+            if not snapshots:
+                snapshots = download(config["categories"])
+            recovered = ROOT / "recovery"
+            snapshots.extend(path.read_bytes() for path in
+                             sorted(recovered.glob("*.xml")))
+            papers, dates = [], set()
+            for snapshot in snapshots:
+                found, observed = parse_feed(snapshot)
+                papers.extend(found)
+                dates.update(observed)
 
-        state.ingest(papers, dates)
-        print(f"Captured {len(papers)} eligible announcements across "
-              f"{', '.join(sorted(dates)) or 'no dated batches'}", flush=True)
-        checkpoint(args.state, "Capture official arXiv announcements")
-    elif args.command == "pending":
-        print("true" if any(state.batch(day) for day in state.pending())
-              else "false")
-    else:
-        try:
-            process(state, args, config)
-        finally:
-            checkpoint(args.state, "Save interrupted arXiv evaluations")
+            state.ingest(papers, dates)
+            print(f"Captured {len(papers)} eligible announcements across "
+                  f"{', '.join(sorted(dates)) or 'no dated batches'}", flush=True)
+            checkpoint(args.state, "Capture official arXiv announcements")
+        elif args.command == "pending":
+            print("true" if any(state.batch(day) for day in state.pending())
+                  else "false")
+        else:
+            try:
+                process(state, args, config)
+            finally:
+                checkpoint(args.state, "Save interrupted arXiv evaluations")
 
-        today = datetime.now(ZoneInfo("America/New_York")).date()
-        retention = max(30, config["retention_days"])
-        cutoff = (today - timedelta(days=retention)).isoformat()
-        entries = state.recommendations(cutoff)
-        write_site(args.output, entries, config["feed_url"])
+            today = datetime.now(ZoneInfo("America/New_York")).date()
+            retention = max(30, config["retention_days"])
+            cutoff = (today - timedelta(days=retention)).isoformat()
+            archive_cutoff = (today - timedelta(days=max(60, retention)))
+            state.archive(archive_cutoff.isoformat())
+            checkpoint(args.state, "Archive older arXiv batches")
+            entries = state.recommendations(cutoff)
+            write_site(args.output, entries, config["feed_url"])
 
 
 if __name__ == "__main__":

@@ -1,5 +1,6 @@
 """Durable SQLite state, with one committed transaction per evaluation."""
 
+import gzip
 import json
 import sqlite3
 from datetime import date, timedelta
@@ -10,6 +11,7 @@ class State:
 
     def __init__(self, path):
         path.parent.mkdir(parents=True, exist_ok=True)
+        self.path = path
         self.db = sqlite3.connect(path)
         self.db.execute("PRAGMA foreign_keys=ON")
         self.db.executescript("""
@@ -31,12 +33,19 @@ class State:
                 seconds REAL NOT NULL,
                 PRIMARY KEY (id, signature, source)
             );
+            CREATE TABLE IF NOT EXISTS archived_ids (
+                id TEXT PRIMARY KEY,
+                first_day TEXT NOT NULL
+            );
             CREATE TABLE IF NOT EXISTS recommendations (
                 id TEXT PRIMARY KEY,
                 day TEXT REFERENCES batches(day),
                 recommendation TEXT NOT NULL
             );
         """)
+
+    def close(self):
+        self.db.close()
 
     def ingest(self, papers, dates):
         observed = {day for day, in self.db.execute("SELECT day FROM batches")}
@@ -50,11 +59,15 @@ class State:
                           flush=True)
                 day += timedelta(days=1)
 
+        archived = {day for day, in self.db.execute(
+            "SELECT day FROM batches WHERE complete=2")}
         with self.db:
             self.db.executemany("INSERT OR IGNORE INTO batches(day) VALUES(?)",
                                 [(day,) for day in sorted(dates)])
             for paper in papers:
                 day, identifier = paper["day"], paper["id"]
+                if day in archived:
+                    continue
                 existing = self.db.execute(
                     "SELECT paper FROM papers WHERE day=? AND id=?",
                     (day, identifier)).fetchone()
@@ -77,7 +90,11 @@ class State:
             SELECT paper FROM papers p WHERE day=?
             AND NOT EXISTS (
                 SELECT 1 FROM papers prior JOIN batches b USING(day)
-                WHERE prior.id=p.id AND prior.day<p.day AND b.complete
+                WHERE prior.id=p.id AND prior.day<>p.day AND b.complete
+            )
+            AND NOT EXISTS (
+                SELECT 1 FROM archived_ids a
+                WHERE a.id=p.id
             )
             ORDER BY id
         """, (day,))
@@ -112,3 +129,51 @@ class State:
             ORDER BY day DESC, rowid
         """, (cutoff,))
         return [json.loads(record) for record, in rows]
+
+    def archive(self, cutoff):
+        """Move old completed batches out of the active Git checkpoint."""
+        days = [day for day, in self.db.execute(
+            "SELECT day FROM batches WHERE complete=1 AND day<?", (cutoff,))]
+        if not days:
+            return
+
+        directory = self.path.parent / "archive"
+        directory.mkdir(exist_ok=True)
+        for day in sorted(days):
+            papers = self.db.execute(
+                "SELECT id, paper FROM papers WHERE day=?", (day,)).fetchall()
+            assessments = self.db.execute("""
+                SELECT e.* FROM evaluations e JOIN papers p USING(id)
+                WHERE p.day=?
+            """, (day,)).fetchall()
+            picks = self.db.execute(
+                "SELECT recommendation FROM recommendations WHERE day=?",
+                (day,)).fetchall()
+            data = {
+                "day": day, "papers": [json.loads(p) for _, p in papers],
+                "evaluations": [
+                    dict(id=id_, signature=sig, source=source,
+                         assessment=json.loads(score), seconds=seconds)
+                    for id_, sig, source, score, seconds in assessments
+                ],
+                "recommendations": [json.loads(pick) for pick, in picks],
+            }
+            final = directory / f"{day}.json.gz"
+            temporary = final.with_suffix(".tmp")
+            temporary.write_bytes(gzip.compress(json.dumps(data).encode(),
+                                                mtime=0))
+            temporary.replace(final)
+
+            with self.db:
+                self.db.executemany(
+                    "INSERT OR IGNORE INTO archived_ids VALUES(?,?)",
+                    [(identifier, day) for identifier, _ in papers])
+                self.db.execute("DELETE FROM evaluations WHERE id IN "
+                                "(SELECT id FROM papers WHERE day=?)", (day,))
+                self.db.execute("DELETE FROM recommendations WHERE day=?",
+                                (day,))
+                self.db.execute("DELETE FROM papers WHERE day=?", (day,))
+                self.db.execute("UPDATE batches SET complete=2 WHERE day=?",
+                                (day,))
+
+        self.db.execute("VACUUM")

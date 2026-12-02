@@ -1,6 +1,7 @@
 """Regression tests using official metadata and deterministic model doubles."""
 
 import copy
+import gzip
 import json
 import tempfile
 import unittest
@@ -125,6 +126,7 @@ class FeedTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "state.db"
             state = State(path)
+            self.addCleanup(state.close)
             state.ingest(papers, days)
             args = SimpleNamespace(state=path, binary="mock", model=None,
                                    port=1, log=None)
@@ -143,6 +145,7 @@ class FeedTests(unittest.TestCase):
                     process(state, args, SETTINGS)
 
                 resumed = State(path)
+                self.addCleanup(resumed.close)
                 self.assertEqual(resumed.pending(), [day])
                 self.assertEqual(resumed.recommendations(day), [])
                 self.assertIsNotNone(resumed.score(values[0]["id"], "config",
@@ -159,6 +162,38 @@ class FeedTests(unittest.TestCase):
                 cross = dict(values[0], day=later, kind="cross")
                 resumed.ingest([cross], {later})
                 self.assertEqual(resumed.batch(later), [])
+
+    def test_completed_batch_archive_preserves_seen_ids_and_scores(self):
+        papers, dates = parse_feed(FIXTURE.read_bytes())
+        day = next(iter(dates))
+        paper = papers[0]
+        identifier = paper["id"]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)
+            state = State(path / "state.db")
+            self.addCleanup(state.close)
+            state.ingest(papers, dates)
+            state.save_score(identifier, "test", "source",
+                             assessment(identifier), 3)
+            state.finish(day, [paper])
+            state.archive("2026-12-02")
+
+            archive = path / "archive" / f"{day}.json.gz"
+            with gzip.open(archive, "rt") as stream:
+                data = json.load(stream)
+
+            self.assertEqual(data["papers"][0]["day"], day)
+            self.assertEqual(data["evaluations"][0]["id"], identifier)
+            self.assertEqual(data["recommendations"], [paper])
+            self.assertIsNone(state.score(identifier, "test", "source"))
+            self.assertEqual(state.pending(), [])
+            state.ingest(papers, dates)
+            self.assertEqual(state.pending(), [])
+
+            later = "2026-12-02"
+            state.ingest([dict(paper, day=later, kind="cross")], {later})
+            self.assertEqual(state.batch(later), [])
+
 
 
 if __name__ == "__main__":
