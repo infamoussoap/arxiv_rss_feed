@@ -15,6 +15,13 @@ Category selections, sort order, and read status are stored in your browser.
 Papers saved for later stay there after they leave the weekly list. Clearing
 this site's browser data also clears your saved papers and preferences.
 
+The [Applications page](https://infamoussoap.github.io/arxiv_rss_feed/applications.html)
+collects the week's tagged papers. The **Applications** filter on both
+browsing pages narrows the list to a domain such as weather, finance, or
+imaging. Claude assigns these tags from each title and abstract in the same
+request that generates the summary. Add or edit the labels and their
+definitions under `applications` in `config/settings.json`.
+
 ## How it works
 
 1. GitHub Actions retrieves official arXiv RSS on weekdays at 02:17
@@ -93,6 +100,8 @@ website from saved results** from the Actions tab. Locally, run
 `python3 -m src.main render --state path/to/state.db` against an existing
 checkpoint. This mode uses saved scores and summaries and skips arXiv
 retrieval and Claude inference.
+Select `tag_applications` on that manual workflow to fill missing tags for
+the current week using Claude. It reuses existing summaries and rankings.
 
 arXiv's RSS endpoint serves the current snapshot. If a run misses a date,
 check the official announcement schedule and replay a saved XML snapshot

@@ -1,5 +1,16 @@
 {
   "categories": ["math.NA", "math.OC", "stat.CO", "stat.ME", "stat.AP"],
+  "applications": {
+    "Weather and climate": "Meteorology, weather prediction, climate models, and atmospheric or oceanic processes.",
+    "Environmental extremes": "Real environmental hazards such as floods, heatwaves, droughts, wildfire, or extreme precipitation.",
+    "Finance and insurance": "Financial markets, investment, insurance, or financial and catastrophe risk.",
+    "Imaging and sensing": "Imaging, image reconstruction, remote sensing, sensor fusion, or measurement systems.",
+    "Health and medicine": "Clinical studies, biomedical data, epidemiology, public health, or patient care.",
+    "Ecology and conservation": "Ecology, animal movement, species abundance, biodiversity, or conservation.",
+    "Energy and power systems": "Electricity grids, energy generation and storage, or energy demand.",
+    "Sport": "Sports performance, competition, or sports analytics.",
+    "Other applications": "A substantive named real-world domain outside these labels. Use only when no named label applies."
+  },
   "feed_url": "https://infamoussoap.github.io/arxiv_rss_feed/feed.xml",
   "retention_days": 45,
   "web_days": 7,

@@ -27,6 +27,13 @@ class Evaluator:
         evaluate = (prompts / "evaluate_paper.txt").read_text()
         self.system = f"{evaluate}\n{profile}\n## Discovery rubric\n{rubric}"
         self.summary_prompt = (prompts / "summarize_paper.txt").read_text()
+        self.applications = settings.get("applications", {})
+        domains = "\n".join(f"- {tag}: {meaning}" for tag, meaning
+                            in self.applications.items())
+        tagging = (prompts / "tag_applications.txt").read_text()
+        self.tag_prompt = f"{tagging}\nAllowed labels\n{domains}"
+        self.tag_signature = hashlib.sha256(json.dumps(
+            [self.tag_prompt, settings["claude"]["model"]]).encode()).hexdigest()
         signature = [self.system, settings["claude"]["model"],
                      evaluation_schema(["id"], settings["discovery"])]
         self.signature = hashlib.sha256(
@@ -37,9 +44,21 @@ class Evaluator:
         schema = evaluation_schema(identifiers, self.settings["discovery"])
         return model.ask(self.system, paper_metadata(papers), schema)
 
-    def summarize(self, model, papers):
+    def describe(self, model, papers, summarize):
         identifiers = [paper["id"] for paper in papers]
-        summary = {"type": "string", "minLength": 1, "maxLength": 240}
-        schema = paper_batch_schema(identifiers, {"summary": summary})
-        rows = model.ask(self.summary_prompt, paper_metadata(papers), schema)
-        return {row["id"]: " ".join(row["summary"].split()) for row in rows}
+        properties, instructions = {}, []
+        if summarize:
+            properties["summary"] = {"type": "string", "minLength": 1,
+                                     "maxLength": 240}
+            instructions.append(self.summary_prompt)
+
+        if self.applications:
+            properties["applications"] = {
+                "type": "array", "maxItems": 3,
+                "items": {"type": "string", "enum": list(self.applications)},
+            }
+            instructions.append(self.tag_prompt)
+
+        schema = paper_batch_schema(identifiers, properties)
+        return model.ask("\n\n".join(instructions), paper_metadata(papers),
+                         schema)

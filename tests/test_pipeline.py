@@ -9,14 +9,15 @@ import unittest
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from urllib.error import URLError
 
+from src.evaluate import Evaluator
 from src.fetch_arxiv import download, parse_feed
 from src.generate_feed import write_site
 from src.inference import DIMENSIONS, ClaudeModel, evaluation_schema
 from src.inference import validate
-from src.main import process, source_hash
+from src.main import describe_papers, process, source_hash
 from src.rank import rank
 from src.state import State
 
@@ -204,7 +205,10 @@ class FeedTests(unittest.TestCase):
                 judge.score.reset_mock(side_effect=True)
                 judge.score.return_value = [assessment(values[1]["id"])]
                 sentence = "The paper introduces an estimation method."
-                judge.summarize.return_value = {values[0]["id"]: sentence}
+                judge.tag_signature = "domains"
+                judge.describe.return_value = [{"id": values[0]["id"],
+                                                "summary": sentence,
+                                                "applications": []}]
                 process(resumed, args, config)
                 self.assertEqual(judge.score.call_count, 1)
                 self.assertEqual(resumed.pending(), [])
@@ -212,8 +216,10 @@ class FeedTests(unittest.TestCase):
                 self.assertEqual([paper["id"] for paper in records],
                                  [values[0]["id"]])
                 self.assertEqual(records[0]["summary"], sentence)
-                judge.summarize.assert_called_once()
-                self.assertEqual(len(judge.summarize.call_args.args[1]), 1)
+                judge.describe.assert_called_once()
+                self.assertEqual(len(judge.describe.call_args.args[1]), 1)
+                self.assertEqual(resumed.application_tags(
+                    values[0]["id"], "domains", source_hash(values[0])), [])
                 self.assertEqual(checkpoint.call_count, 4)
 
                 later = "2026-12-02"
@@ -252,6 +258,33 @@ class FeedTests(unittest.TestCase):
             state.ingest([dict(paper, day=later, kind="cross")], {later})
             self.assertEqual(state.batch(later), [])
 
+    def test_backfill_tags_reuses_summaries_and_empty_tags(self):
+        papers = parse_feed(FIXTURE.read_bytes())[0]
+        existing, untagged = papers
+        evaluator = Evaluator(SETTINGS)
+        tag = "Health and medicine"
+        model = Mock()
+        model.ask.return_value = [{"id": existing["id"], "applications": [tag]}]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "state.db"
+            state = State(path)
+            self.addCleanup(state.close)
+            state.save_summaries([(paper["id"], source_hash(paper), "Saved.")
+                                  for paper in papers])
+            state.save_application_tags([
+                (untagged["id"], evaluator.tag_signature,
+                 source_hash(untagged), [])
+            ])
+            describe_papers(state, path, model, evaluator, papers, 12)
+            describe_papers(state, path, model, evaluator, papers, 12)
+            model.ask.assert_called_once()
+            _, payload, schema = model.ask.call_args.args
+            self.assertEqual([paper["id"] for paper in payload],
+                             [existing["id"]])
+            validate({"papers": model.ask.return_value}, schema)
+            self.assertEqual(state.summary(existing["id"],
+                                           source_hash(existing)), "Saved.")
+
 
     def test_home_and_archive_have_different_date_windows(self):
         papers = parse_feed(FIXTURE.read_bytes())[0]
@@ -272,11 +305,13 @@ class FeedTests(unittest.TestCase):
         picks, other = parse_feed(FIXTURE.read_bytes())[0]
         picks.update(label="Personalised recommendation", score=6,
                      relevance=7)
-        other.update(categories=["stat.AP"], score=8, relevance=9)
+        other.update(categories=["stat.AP"], score=8, relevance=9,
+                     applications=["Weather and climate"])
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp)
             write_site(path, [picks], SETTINGS["feed_url"], picks["day"],
-                       [picks, other], SETTINGS["categories"])
+                       [picks, other], SETTINGS["categories"],
+                       SETTINGS["applications"])
             page = (path / "papers.html").read_text()
             self.assertLess(page.index(other["url"]), page.index(picks["url"]))
             self.assertIn('data-categories="stat.AP"', page)
@@ -285,6 +320,13 @@ class FeedTests(unittest.TestCase):
             self.assertIn('type="search" data-search', page)
             self.assertIn("Reset filters", page)
             self.assertIn("Saved for later", page)
+            self.assertIn("Any application (1)", page)
+            self.assertIn("Weather and climate (1)", page)
+            self.assertIn("<li>Weather and climate</li>", page)
+            self.assertIn('href="applications.html"', page)
+            tagged = (path / "applications.html").read_text()
+            self.assertIn(other["url"], tagged)
+            self.assertNotIn(picks["url"], tagged)
             self.assertIn("Hide read", page)
             self.assertIn("data-theme-picker", page)
             self.assertIn('src="reading.js?v=', page)

@@ -29,7 +29,7 @@ def item_html(entry):
             f"<h3>Abstract</h3><p>{abstract}</p>")
 
 
-def paper_card(paper, browse=False):
+def paper_card(paper, browse=False, applications=()):
     link, title = escape(paper["url"]), escape(paper["title"])
     authors = escape(", ".join(paper["authors"]))
     categories = escape(", ".join(paper["categories"]))
@@ -37,7 +37,7 @@ def paper_card(paper, browse=False):
     summary = escape(paper.get("summary", ""))
     sentence = f'<p class="paper-summary">{summary}</p>' if summary else ""
     meta = escape(paper.get("label", ""))
-    opening, badge, actions = "<article>", "", ""
+    opening, badge, actions, tags = "<article>", "", "", ""
 
     if browse:
         day = paper["day"]
@@ -62,10 +62,14 @@ def paper_card(paper, browse=False):
                    '<button type="button" data-read>Mark read</button>'
                    '<button type="button" data-save>Save for later</button>'
                    '</div>')
+        if applications:
+            labels = "".join(f"<li>{escape(tag)}</li>" for tag in applications)
+            tags = (f'<ul class="application-tags" aria-label="Applications">'
+                    f'{labels}</ul>')
 
     return (f'{opening}<h3><a href="{link}">{title}</a>{badge}</h3>'
             f'<p class="authors">{authors}</p>'
-            f'<p class="meta">{categories} · {meta}</p>{sentence}'
+            f'<p class="meta">{categories} · {meta}</p>{tags}{sentence}'
             f'<details><summary>Abstract</summary><p>{abstract}</p></details>'
             f'{actions}</article>')
 
@@ -81,10 +85,26 @@ def reading_list(entries):
     return "".join(sections) or "<p>No recommendations for this period.</p>"
 
 
-def all_papers_list(papers, categories):
-    grouped = sorted(papers, key=lambda paper: (
+def all_papers_list(papers, categories, applications, applications_only=False):
+    shown = (paper for paper in papers
+             if not applications_only or paper.get("applications"))
+    grouped = sorted(shown, key=lambda paper: (
         paper.get("score", -1), paper["day"], paper["id"]), reverse=True)
-    rows = "".join(paper_card(paper, browse=True) for paper in grouped)
+    tagged = [paper.get("applications", ()) for paper in grouped]
+    rows = "".join(paper_card(paper, browse=True, applications=tags)
+                   for paper, tags in zip(grouped, tagged))
+    counts = [sum(tag in tags for tags in tagged) for tag in applications]
+    options = "".join(f'<option value="{escape(tag)}">'
+                      f'{escape(tag)} ({count})</option>'
+                      for tag, count in zip(applications, counts))
+    total_tagged = sum(bool(tags) for tags in tagged)
+    heading = "Applications from the last week" if applications_only else (
+        "All papers from the last week")
+    empty = ("No tagged papers for this period." if applications_only else
+             "No papers fetched for this period.")
+    all_option = '' if applications_only else (
+        '<option value="">All papers</option>')
+    view = "applications" if applications_only else "all"
     filters = []
     for category in categories:
         count = sum(category in paper["categories"] for paper in grouped)
@@ -93,7 +113,7 @@ def all_papers_list(papers, categories):
                        f'data-category checked> {label} ({count})</label>')
 
     return f"""<section class="browse">
-<h2>All papers from the last week</h2>
+<h2>{heading}</h2>
 <details class="saved-papers" hidden>
 <summary>Saved for later <span data-saved-count></span></summary>
 <p class="meta">Saved papers stay in this browser after they leave this list.</p>
@@ -108,6 +128,13 @@ def all_papers_list(papers, categories):
 <legend>arXiv categories</legend>
 {"".join(filters)}
 </fieldset>
+<label>Applications
+  <select data-application>
+    {all_option}
+    <option value="*">Any application ({total_tagged})</option>
+    {options}
+  </select>
+</label>
 <label>Sort by
   <select data-sort>
     <option value="score">Relevance</option>
@@ -119,13 +146,13 @@ def all_papers_list(papers, categories):
 <span data-count role="status"></span>
 </div>
 <p data-no-matches hidden>No papers match these filters.</p>
-{'' if rows else '<p>No papers fetched for this period.</p>'}
-<div data-papers>{rows}</div>
+{'' if rows else f'<p>{empty}</p>'}
+<div data-papers="{view}">{rows}</div>
 </section>"""
 
 
 def write_site(directory, entries, feed_url, recent_since=None, all_papers=(),
-               categories=()):
+               categories=(), applications=None):
     now = datetime.now(timezone.utc)
     site_url = feed_url.rsplit("/", 1)[0] + "/"
     description = ("Personalised arXiv recommendations and mathematical "
@@ -164,9 +191,14 @@ def write_site(directory, entries, feed_url, recent_since=None, all_papers=(),
 
     recent = [paper for paper in entries
               if not recent_since or paper["day"] >= recent_since]
+    all_papers = list(all_papers)
+    applications = applications or {}
+    listing = all_papers_list(all_papers, categories, applications)
+    tagged = all_papers_list(all_papers, categories, applications, True)
     pages = {
         "index.html": ("Shortlist", reading_list(recent)),
-        "papers.html": ("All papers", all_papers_list(all_papers, categories)),
+        "papers.html": ("All papers", listing),
+        "applications.html": ("Applications", tagged),
         "archive.html": ("Archive", reading_list(entries)),
     }
     versions = {}

@@ -45,27 +45,44 @@ def source_hash(paper):
     return hashlib.sha256(text.encode()).hexdigest()
 
 
-def summarize_papers(state, path, model, evaluator, papers, size):
-    missing = []
+def describe_papers(state, path, model, evaluator, papers, size):
+    missing = {True: [], False: []}
     for paper in papers:
+        identifier = paper["id"]
         source = source_hash(paper)
-        summary = state.summary(paper["id"], source)
-        if summary is None:
-            missing.append((paper, source))
-        else:
+        summary = state.summary(identifier, source)
+        if summary is not None:
             paper["summary"] = summary
 
-    for offset in range(0, len(missing), size):
-        group = missing[offset:offset + size]
-        summaries = evaluator.summarize(model, [paper for paper, _ in group])
-        rows = []
-        for paper, source in group:
-            identifier = paper["id"]
-            paper["summary"] = summaries[identifier]
-            rows.append((identifier, source, summaries[identifier]))
+        tags = state.application_tags(identifier, evaluator.tag_signature,
+                                      source) if evaluator.applications else []
+        if summary is None or tags is None:
+            missing[summary is None].append((paper, source))
 
-        state.save_summaries(rows)
-        checkpoint(path, f"Checkpoint {len(group)} Claude summaries")
+    for summarize, pending in missing.items():
+        for offset in range(0, len(pending), size):
+            group = pending[offset:offset + size]
+            replies = evaluator.describe(model, [paper for paper, _ in group],
+                                         summarize)
+            by_id = {reply["id"]: reply for reply in replies}
+            summaries, tags = [], []
+            for paper, source in group:
+                identifier = paper["id"]
+                reply = by_id[identifier]
+                if summarize:
+                    summary = " ".join(reply["summary"].split())
+                    paper["summary"] = summary
+                    summaries.append((identifier, source, summary))
+                if evaluator.applications:
+                    labels = list(dict.fromkeys(reply["applications"]))
+                    tags.append((identifier, evaluator.tag_signature, source,
+                                 labels))
+
+            state.save_summaries(summaries)
+            state.save_application_tags(tags)
+            checkpoint(path, f"Checkpoint {len(group)} paper descriptions")
+            print(f"Described {offset + len(group)}/{len(pending)} papers "
+                  f"(with summaries: {summarize}).", flush=True)
 
 
 def process(state, args, config, recent=None):
@@ -126,7 +143,7 @@ def process(state, args, config, recent=None):
 
             records.append(dict(by_id[identifier], label=label, slot=slot))
 
-        summarize_papers(state, args.state, model, evaluator, records, size)
+        describe_papers(state, args.state, model, evaluator, records, size)
         if day in pending or records != state.choices_on(day):
             state.finish(day, records)
             checkpoint(args.state, f"Complete arXiv announcements {day}")
@@ -138,19 +155,24 @@ def process(state, args, config, recent=None):
 
     papers = state.recent_papers(recent)
     print(f"Building all-papers view with {len(papers)} papers.", flush=True)
-    summarize_papers(state, args.state, model, evaluator, papers, size)
+    describe_papers(state, args.state, model, evaluator, papers, size)
     return papers
 
 
 def add_cached_details(state, config, papers):
-    signature = Evaluator(config).signature
+    evaluator = Evaluator(config)
     for paper in papers:
         identifier, source = paper["id"], source_hash(paper)
         summary = state.summary(identifier, source)
         if summary:
             paper["summary"] = summary
 
-        assessment = state.score(identifier, signature, source)
+        tags = state.application_tags(identifier, evaluator.tag_signature,
+                                      source)
+        if tags is not None:
+            paper["applications"] = tags
+
+        assessment = state.score(identifier, evaluator.signature, source)
         if assessment:
             scores = assessment["scores"]
             paper["score"] = weighted(scores, config["regular_weights"])
@@ -178,7 +200,8 @@ def capture(state, args, config):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("capture", "publish", "render"))
+    parser.add_argument("command", choices=("capture", "publish", "render",
+                                            "tag"))
     parser.add_argument("--source", action="append", type=Path, default=[])
     parser.add_argument("--state", type=Path, default=Path(".state/state.db"))
     parser.add_argument("--output", type=Path, default=Path("site"))
@@ -196,8 +219,12 @@ def main():
         recent_day = recent.isoformat()
         retention = max(30, config["retention_days"])
         cutoff = (today - timedelta(days=retention)).isoformat()
-        if args.command == "render":
+        if args.command in ("render", "tag"):
             papers = state.recent_papers(recent_day)
+            if args.command == "tag":
+                model = ClaudeModel(args.binary, config["claude"])
+                describe_papers(state, args.state, model, Evaluator(config),
+                                papers, config["claude"]["batch_size"])
         else:
             papers = process(state, args, config, recent_day)
             archive_cutoff = today - timedelta(days=max(60, retention))
@@ -207,7 +234,8 @@ def main():
         add_cached_details(state, config, papers)
         entries = state.recommendations(cutoff)
         write_site(args.output, entries, config["feed_url"],
-                   recent_day, papers, config["categories"])
+                   recent_day, papers, config["categories"],
+                   config.get("applications"))
 
 
 if __name__ == "__main__":

@@ -122,6 +122,21 @@ input:focus-visible { outline: 2px solid var(--accent); outline-offset: .18rem; 
     padding: 0;
 }
 .category-filters label { display: inline-block; margin: 0 .65rem .2rem 0; }
+.application-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .35rem;
+    list-style: none;
+    margin: .3rem 0;
+    padding: 0;
+}
+.application-tags li {
+    border: 1px solid var(--line);
+    border-radius: .25rem;
+    color: var(--muted);
+    font-size: .8rem;
+    padding: .03rem .4rem;
+}
 .paper-actions:not([hidden]) { display: flex; flex-wrap: wrap; gap: .45rem; }
 .paper-actions button { font-size: .8rem; margin-top: .2rem; }
 .saved-papers {

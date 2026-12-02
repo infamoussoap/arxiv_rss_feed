@@ -43,6 +43,13 @@ class State:
                 summary TEXT NOT NULL,
                 PRIMARY KEY (id, source)
             );
+            CREATE TABLE IF NOT EXISTS applications (
+                id TEXT,
+                signature TEXT,
+                source TEXT,
+                tags TEXT NOT NULL,
+                PRIMARY KEY (id, signature, source)
+            );
             CREATE TABLE IF NOT EXISTS recommendations (
                 id TEXT PRIMARY KEY,
                 day TEXT REFERENCES batches(day),
@@ -149,6 +156,21 @@ class State:
             sql = "INSERT OR IGNORE INTO summaries VALUES(?,?,?)"
             self.db.executemany(sql, rows)
 
+    def application_tags(self, identifier, signature, source):
+        row = self.db.execute("""
+            SELECT tags FROM applications WHERE id=? AND signature=?
+            AND source=?
+        """, (identifier, signature, source)).fetchone()
+        return json.loads(row[0]) if row else None
+
+    def save_application_tags(self, rows):
+        with self.db:
+            self.db.executemany("INSERT OR REPLACE INTO applications "
+                                "VALUES(?,?,?,?)", [
+                (identifier, signature, source, json.dumps(tags))
+                for identifier, signature, source, tags in rows
+            ])
+
     def finish(self, day, records):
         with self.db:
             self.db.execute("DELETE FROM recommendations WHERE day=?", (day,))
@@ -213,6 +235,10 @@ class State:
                 self.db.execute("DELETE FROM evaluations WHERE id IN "
                                 "(SELECT id FROM papers WHERE day=?)", (day,))
                 self.db.execute("DELETE FROM summaries WHERE id IN "
+                                "(SELECT id FROM papers WHERE day=?) AND id "
+                                "NOT IN (SELECT id FROM papers WHERE day<>?)",
+                                (day, day))
+                self.db.execute("DELETE FROM applications WHERE id IN "
                                 "(SELECT id FROM papers WHERE day=?) AND id "
                                 "NOT IN (SELECT id FROM papers WHERE day<>?)",
                                 (day, day))

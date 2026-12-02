@@ -103,13 +103,18 @@ document.addEventListener("DOMContentLoaded", () => {
         const title = card.querySelector("h3 a").textContent;
         const authors = card.querySelector(".authors").textContent;
         const summary = card.querySelector(".paper-summary")?.textContent || "";
+        const tags = [...card.querySelectorAll(".application-tags li")]
+            .map(label => label.textContent);
         const {id, day, score, categories} = card.dataset;
-        return {card, id, day, score: Number(score), title, authors, categories,
+        return {card, id, day, score: Number(score), title, authors, categories, tags,
             subjects: categories.split(", "), search: searchText(
                 `${title} ${authors} ${summary}`
             )};
     });
     const mode = controls.querySelector("[data-sort]");
+    const application = controls.querySelector("[data-application]");
+    const applicationKey = `application:${list.dataset.papers}`;
+    const defaultApplication = application.value;
     const hideRead = controls.querySelector("[data-hide-read]");
     const search = controls.querySelector("[data-search]");
     const categories = [...controls.querySelectorAll("[data-category]")];
@@ -122,6 +127,10 @@ document.addEventListener("DOMContentLoaded", () => {
     const lastCategories = readArray("categories");
 
     mode.value = preferences.read("sort") === "date" ? "date" : "score";
+    const lastApplication = preferences.read(applicationKey);
+    if ([...application.options].some(option => option.value === lastApplication)) {
+        application.value = lastApplication;
+    }
     hideRead.checked = preferences.read("hide-read") === "yes";
     for (const option of categories) {
         option.checked = !lastCategories || lastCategories.includes(option.value);
@@ -152,10 +161,12 @@ document.addEventListener("DOMContentLoaded", () => {
             mark.textContent = read ? "Mark unread" : "Mark read";
             mark.setAttribute("aria-pressed", String(read));
             save.textContent = saved ? "Remove from saved" : "Save for later";
+            const matchesApplication = application.value === "*" ? paper.tags.length > 0 :
+                !application.value || paper.tags.includes(application.value);
             card.hidden = (read && hideRead.checked) ||
                 (categories.length > 0 &&
                     !paper.subjects.some(category => selected.includes(category))) ||
-                !terms.every(term => paper.search.includes(term));
+                !matchesApplication || !terms.every(term => paper.search.includes(term));
 
             if (!card.hidden) visible += 1;
         }
@@ -170,6 +181,7 @@ document.addEventListener("DOMContentLoaded", () => {
         preferences.write("categories", selected.length === categories.length ?
             "null" : JSON.stringify(selected));
         preferences.write("sort", mode.value);
+        preferences.write(applicationKey, application.value);
         preferences.write("hide-read", hideRead.checked ? "yes" : "no");
         if (event.target === mode) sortCards();
         refresh();
@@ -179,6 +191,7 @@ document.addEventListener("DOMContentLoaded", () => {
         for (const option of categories) option.checked = true;
         search.value = "";
         hideRead.checked = false;
+        application.value = defaultApplication;
         mode.value = "score";
         mode.dispatchEvent(new Event("change", {bubbles: true}));
     });
