@@ -1,5 +1,5 @@
 {
-  "categories": ["math.NA", "math.OC", "stat.CO", "stat.ME", "stat.AP"],
+  "categories": ["math.NA", "math.OC", "stat.CO", "stat.ME", "stat.AP", "stat.ML"],
   "applications": {
     "Weather and climate": "Meteorology, weather prediction, climate models, and atmospheric or oceanic processes.",
     "Environmental extremes": "Real environmental hazards such as floods, heatwaves, droughts, wildfire, or extreme precipitation.",

@@ -1,7 +1,7 @@
 # arXiv Reading List
 
 A personalised reading list for `math.NA`, `math.OC`, `stat.CO`, `stat.ME`
-and `stat.AP`, inspired by
+`stat.AP`, and `stat.ML`, inspired by
 [Stat arXiv](https://github.com/emanuelealiverti/arxiv_rss).
 The [GitHub Pages reading list](https://infamoussoap.github.io/arxiv_rss_feed/)
 shows the last seven calendar days, grouped by announcement date, with a
