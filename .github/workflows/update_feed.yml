@@ -1,0 +1,83 @@
+name: Update personalised arXiv feed
+on:
+  schedule:
+    - cron: '17 1,7,13 * * *'
+      timezone: America/New_York
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: arxiv-feed
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+    environment:
+      name: github-pages
+      url: https://infamoussoap.github.io/arxiv_rss_feed/feed.xml
+    env:
+      CHECKPOINT_GIT: '1'
+      PYTHONUNBUFFERED: '1'
+    steps:
+      - uses: actions/checkout@v6
+      - name: Restore durable state branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          set +e
+          git ls-remote --exit-code --heads origin refs/heads/feed-state
+          status=$?
+          set -e
+          case "$status" in
+            0)
+              git fetch origin refs/heads/feed-state
+              git worktree add --detach .state FETCH_HEAD
+              ;;
+            2) git worktree add --orphan -b feed-state .state ;;
+            *) exit "$status" ;;
+          esac
+      - name: Save official announcements before inference
+        id: capture
+        run: |
+          python3 -m src.main capture
+          pending=$(python3 -m src.main pending)
+          echo "pending=$pending" >> "$GITHUB_OUTPUT"
+          runtime=$(python3 -c 'import hashlib,json; c=json.load(open("config/settings.json")); print(hashlib.sha256(json.dumps([c["model"],c["llama"]],sort_keys=True).encode()).hexdigest())')
+          echo "runtime=$runtime" >> "$GITHUB_OUTPUT"
+      - name: Restore pinned runtime
+        if: steps.capture.outputs.pending == 'true'
+        id: cache
+        uses: actions/cache/restore@v4
+        with:
+          path: .cache
+          key: cpu-ubuntu24-x64-v1-${{ steps.capture.outputs.runtime }}
+      - name: Prepare pinned model and llama.cpp
+        if: steps.capture.outputs.pending == 'true'
+        run: python3 tools/install_runtime.py
+      - name: Cache pinned runtime before inference
+        if: steps.capture.outputs.pending == 'true' && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .cache
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+      - name: Evaluate every eligible paper and build RSS
+        run: |
+          release=$(python3 -c 'import json; print(json.load(open("config/settings.json"))["llama"]["release"])')
+          /usr/bin/time -v python3 -m src.main publish \
+            --binary ".cache/llama-$release/llama-server" --model .cache/model.gguf
+      - name: Report llama.cpp diagnostics on failure
+        if: failure()
+        run: |
+          if test -f .cache/llama.log; then
+            tail -60 .cache/llama.log
+          fi
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: site
+      - uses: actions/deploy-pages@v4

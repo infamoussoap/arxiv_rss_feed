@@ -1,0 +1,64 @@
+{
+  "categories": ["math.NA", "math.OC", "stat.CO", "stat.ME"],
+  "feed_url": "https://infamoussoap.github.io/arxiv_rss_feed/feed.xml",
+  "retention_days": 45,
+  "regular_limit": 10,
+  "min_relevance": 7,
+  "regular_weights": {
+    "relevance": 50, "novelty": 15, "transfer": 15, "depth": 10,
+    "potential": 10
+  },
+  "discovery_weights": {
+    "relevance": 10, "novelty": 20, "transfer": 30, "depth": 15,
+    "potential": 25
+  },
+  "diversity_penalty": 0.35,
+  "exceptional_score": 8.8,
+  "suitability_weight": 0.55,
+  "discovery": {
+    "transferable": {
+      "label": "Transferable methodology",
+      "rubric": "A specific technique and a credible mechanism for adapting it to the research profile.",
+      "min_suitability": 7
+    },
+    "mathematical": {
+      "label": "Mathematical insight",
+      "rubric": "A theoretical result or mathematical framework that offers a genuinely different perspective.",
+      "min_suitability": 7,
+      "weights": {
+        "relevance": 5, "novelty": 20, "transfer": 15, "depth": 40,
+        "potential": 20
+      }
+    },
+    "application": {
+      "label": "Unexplored application",
+      "rubric": "A difficult application with a specific unsolved computational or statistical bottleneck.",
+      "min_suitability": 7
+    },
+    "wildcard": {
+      "label": "Intellectual wildcard",
+      "rubric": "An original, surprising paper outside the usual core areas, with a credible reason to read it. Score familiar core papers low here.",
+      "min_suitability": 7,
+      "max_relevance": 6,
+      "weights": {
+        "relevance": 0, "novelty": 45, "transfer": 5, "depth": 30,
+        "potential": 20
+      }
+    }
+  },
+  "model": {
+    "repository": "lmstudio-community/Qwen3-4B-Instruct-2507-GGUF",
+    "revision": "4edb920b6f14e3b9284d4502a6485103d72cde05",
+    "filename": "Qwen3-4B-Instruct-2507-Q4_K_M.gguf",
+    "sha256": "8cdb57cbb880d313736a9bc4e3d3d2485f145b5e19cf33783746e753e82641fc"
+  },
+  "llama": {
+    "release": "b12911",
+    "linux_sha256": "7faa96705e8018df9bc479cb7c161daf3a20b3c4ae7a47ae811fa0ae3279183d"
+  },
+  "inference": {
+    "threads": 4, "context": 8192, "temperature": 0.1, "seed": 27,
+    "evaluation_tokens": 230, "explanation_tokens": 160,
+    "timeout": 180, "attempts": 3
+  }
+}

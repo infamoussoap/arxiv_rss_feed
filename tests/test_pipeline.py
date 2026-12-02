@@ -1,0 +1,165 @@
+"""Regression tests using official metadata and deterministic model doubles."""
+
+import copy
+import json
+import tempfile
+import unittest
+import xml.etree.ElementTree as ET
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+from urllib.error import URLError
+
+from src.fetch_arxiv import download, parse_feed
+from src.generate_feed import write_site
+from src.inference import DIMENSIONS, evaluation_schema, validate
+from src.main import process, source_hash
+from src.rank import rank
+from src.state import State
+
+
+ROOT = Path(__file__).resolve().parents[1]
+FIXTURE = ROOT / "tests/fixtures/arxiv-rss.xml"
+SETTINGS = json.loads((ROOT / "config/settings.json").read_text())
+
+
+def assessment(identifier, relevance=8, **suitability):
+    return {
+        "id": identifier,
+        "scores": dict.fromkeys(DIMENSIONS, 8) | {"relevance": relevance},
+        "primary": identifier, "secondary": [], "evidence": "Evidence here",
+        "connection": "A possible connection",
+        "discovery": dict.fromkeys(SETTINGS["discovery"], 0) | suitability,
+    }
+
+
+class FeedTests(unittest.TestCase):
+    def test_real_rss_metadata_and_duplicates(self):
+        root = ET.parse(FIXTURE).getroot()
+        channel = root.find("channel")
+        original = next(item for item in channel.findall("item")
+                        if item.findtext("{*}announce_type") == "new")
+        duplicate = copy.deepcopy(original)
+        ET.SubElement(duplicate, "category").text = "math.PR"
+        channel.append(duplicate)
+        papers, days = parse_feed(ET.tostring(root))
+        self.assertEqual({p["kind"] for p in papers}, {"new", "cross"})
+        self.assertEqual(len(papers), 2)
+        self.assertEqual(len(days), 1)
+        paper = next(p for p in papers if p["kind"] == "new")
+        self.assertEqual(paper["abstract"],
+                         original.findtext("description").split(
+                             "Abstract: ", 1)[1])
+        self.assertEqual(paper["authors"],
+                         [el.text for el in original.findall("{*}creator")])
+        self.assertGreater(paper["authors"][0].count(","), 1)
+        self.assertIn("math.PR", paper["categories"])
+        self.assertTrue(paper["version"].startswith("v"))
+        self.assertTrue(paper["url"].endswith(paper["id"]))
+
+    def test_empty_and_invalid_feeds(self):
+        self.assertEqual(parse_feed(b"<rss><channel/></rss>"), ([], set()))
+        with self.assertRaises(ValueError):
+            parse_feed(b"<html/>")
+
+    @patch("src.fetch_arxiv.time.sleep")
+    @patch("src.fetch_arxiv.urlopen", side_effect=URLError("offline"))
+    def test_network_retries_are_bounded(self, request, wait):
+        with self.assertRaises(URLError):
+            download(["math.NA"])
+        self.assertEqual(request.call_count, 4)
+        self.assertEqual([x.args[0] for x in wait.call_args_list], [4, 8, 16])
+
+    def test_validate_rejects_wrong_id_and_noninteger(self):
+        schema = evaluation_schema("a", SETTINGS["discovery"])
+        sample = assessment("a")
+        validate(sample, schema)
+        for incorrect in [True, 3.5, -1, 11]:
+            sample["scores"]["depth"] = incorrect
+            with self.assertRaises(ValueError):
+                validate(sample, schema)
+        with self.assertRaises(ValueError):
+            validate(assessment("b"), schema)
+
+    def test_discovery_assigns_one_distinct_candidate_per_slot(self):
+        values = {
+            "regular": assessment("regular", transferable=10),
+            "both": assessment("both", 5, transferable=10, mathematical=9),
+            "transfer": assessment("transfer", 4, transferable=8),
+            "application": assessment("application", 3, application=8),
+            "wildcard": assessment("wildcard", 2, wildcard=8),
+            "weak": assessment("weak", 2, wildcard=3),
+        }
+        result = dict(rank(values, SETTINGS))
+        self.assertEqual(result, {
+            "regular": "regular", "both": "mathematical",
+            "transfer": "transferable", "application": "application",
+            "wildcard": "wildcard",
+        })
+
+    def test_rss_content_order_and_escape(self):
+        paper = parse_feed(FIXTURE.read_bytes())[0][0]
+        paper.update(title="X & α", abstract="A < B\nNext & full",
+                     explanation="<script>evidence</script>",
+                     label="Discovery — Mathematical insight")
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)
+            write_site(path, [paper], SETTINGS["feed_url"])
+            item = ET.parse(path / "feed.xml").find("channel/item")
+            body = item.findtext("description")
+            fields = ["Authors", "Category", "Recommendation type",
+                      "Why suggested", "Abstract"]
+            self.assertEqual(sorted(fields, key=body.index), fields)
+            self.assertIn("A &lt; B<br>\nNext &amp; full", body)
+            self.assertNotIn("<script>", body)
+            self.assertEqual(item.findtext("title"), "X & α")
+            self.assertEqual(item.findtext("guid"), paper["url"])
+            self.assertEqual(item.findtext("{*}encoded"), body)
+            with self.assertRaises(ValueError):
+                write_site(path, [paper, paper], SETTINGS["feed_url"])
+
+    def test_resume_after_one_inference_failure(self):
+        papers, days = parse_feed(FIXTURE.read_bytes())
+        day = next(iter(days))
+        values = sorted(papers, key=lambda paper: paper["id"])
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "state.db"
+            state = State(path)
+            state.ingest(papers, days)
+            args = SimpleNamespace(state=path, binary="mock", model=None,
+                                   port=1, log=None)
+            with patch("src.main.LocalModel") as local, patch(
+                    "src.main.Evaluator") as evaluation:
+                runner = local.return_value
+                runner.process = None
+                runner.load_seconds = 0
+                runner.__enter__.side_effect = lambda *_: setattr(
+                    runner, "process", True)
+                judge = evaluation.return_value
+                judge.signature = "config"
+                judge.score.side_effect = [
+                    assessment(values[0]["id"]), RuntimeError("interrupted")]
+                with self.assertRaises(RuntimeError):
+                    process(state, args, SETTINGS)
+
+                resumed = State(path)
+                self.assertEqual(resumed.pending(), [day])
+                self.assertEqual(resumed.recommendations(day), [])
+                self.assertIsNotNone(resumed.score(values[0]["id"], "config",
+                                                   source_hash(values[0])))
+                judge.score.reset_mock(side_effect=True)
+                judge.score.return_value = assessment(values[1]["id"])
+                judge.explain.return_value = "The proposed contribution."
+                process(resumed, args, SETTINGS)
+                self.assertEqual(judge.score.call_count, 1)
+                self.assertEqual(resumed.pending(), [])
+                self.assertEqual(len(resumed.recommendations(day)), 2)
+
+                later = "2026-12-03"
+                cross = dict(values[0], day=later, kind="cross")
+                resumed.ingest([cross], {later})
+                self.assertEqual(resumed.batch(later), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

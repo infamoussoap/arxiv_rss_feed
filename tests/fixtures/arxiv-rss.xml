@@ -1,0 +1,70 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rss xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:ns0="http://www.w3.org/2005/Atom" xmlns:ns1="http://arxiv.org/schemas/atom" version="2.0">
+  <channel>
+    <title>math.NA, math.OC, stat.CO, stat.ME updates on arXiv.org</title>
+    <link>http://rss.arxiv.org/rss/math.NA+math.OC+stat.CO+stat.ME</link>
+    <description>math.NA, math.OC, stat.CO, stat.ME updates on the arXiv.org e-print archive.</description>
+    <ns0:link href="http://rss.arxiv.org/rss/math.NA+math.OC+stat.CO+stat.ME" rel="self" type="application/rss+xml" />
+    <docs>http://www.rssboard.org/rss-specification</docs>
+    <language>en-us</language>
+    <lastBuildDate>Wed, 02 Dec 2026 02:24:59 +0000</lastBuildDate>
+    <managingEditor>rss-help@arxiv.org</managingEditor>
+    <pubDate>Tue, 01 Dec 2026 00:00:00 -0500</pubDate>
+    <skipDays>
+      <day>Sunday</day>
+      <day>Saturday</day>
+    </skipDays>
+    <item>
+      <title>Modelling Animal Movement using Passive Detections</title>
+      <link>https://arxiv.org/abs/2611.38134</link>
+      <description>arXiv:2611.38134v1 Announce Type: new&#32;
+Abstract: Passive detectors such as camera traps and acoustic receivers imperfectly record animal presence and absence continuously in time. Current animal movement models do not account for continuous time survey effort by modelling the detection process as part of the movement process. We consider the movement and detection process as a time-to-event model and propose a survival function that describes non-detection based on the animal's location through time. To do this, we treat animal movement as advection-diffusion, discretized in space as a continuous time Markov Chain (CTMC). The detection process is treated as an absorbing state such that the CTMC describes the probability of moving between states and not being detected, analogous to a Markov modulated Poisson process. We apply the model to a synthetic example based on Ornstein-Uhlenbeck movement with habitat preference, and acoustically tagged Chinook salmon (\textit{Oncorhynchus tshawytscha}) migrating along on the west coast of Canada and the United States. A thorough simulation study is provided to show unbiased estimation of the key parameters under various scenarios.</description>
+      <guid isPermaLink="false">oai:arXiv.org:2611.38134v1</guid>
+      <category>stat.ME</category>
+      <category>stat.AP</category>
+      <pubDate>Tue, 01 Dec 2026 00:00:00 -0500</pubDate>
+      <ns1:announce_type>new</ns1:announce_type>
+      <dc:rights>http://creativecommons.org/licenses/by/4.0/</dc:rights>
+      <dc:creator>Paul van Dam-Bates, Cameron Freshwater, Sean C. Anderson, James T. Thorson</dc:creator>
+    </item>
+    <item>
+      <title>Gradient Orthogonalization: Optimality Thresholds and One-Step Gain Gaps</title>
+      <link>https://arxiv.org/abs/2611.35745</link>
+      <description>arXiv:2611.35745v1 Announce Type: cross&#32;
+Abstract: Giving every singular direction of a matrix gradient the same step length raises two questions. How steep must a displacement penalty be for this update to be exactly optimal, and how much one-step gain does it forgo at a specified penalty? We study these questions in the isotropic curvature model of Su and its random-radius extension by Xu. For uniform unit-sphere inputs and zero left slope at a kink, the least right slope, divided by the gradient nuclear norm, is within universal factors of $(1+\|T-I\|_F)/\sqrt{\det T}$, where the eigenvalues of $T$ are the gradient singular values divided by their mean. One exponentially weak direction can force an exponential threshold even though the gain lost at a slope equal to the input width tends to zero. For a fixed number of nonuniform macroscopic spectral blocks, we construct thin-shell and Gaussian inputs with matching radial means and variances. The shell gap vanishes at a finite critical exponential slope rate. The Gaussian gap stays positive at every finite rate. Finally, in frozen checkpoints of three language-model training runs, rotating an update changed its measured loss cost while preserving every input displacement length. The model thus quantifies the effect of imposing a common step length under a radial cost, while the measurements identify a contribution from output orientation in the tested layers.</description>
+      <guid isPermaLink="false">oai:arXiv.org:2611.35745v1</guid>
+      <category>cs.LG</category>
+      <category>math.OC</category>
+      <pubDate>Tue, 01 Dec 2026 00:00:00 -0500</pubDate>
+      <ns1:announce_type>cross</ns1:announce_type>
+      <dc:rights>http://arxiv.org/licenses/nonexclusive-distrib/1.0/</dc:rights>
+      <dc:creator>Sixian Zeng</dc:creator>
+    </item>
+    <item>
+      <title>Uncertainty Quantification for Gradient and Accelerated Gradient Descent Methods on Strongly Convex Functions</title>
+      <link>https://arxiv.org/abs/2111.02836</link>
+      <description>arXiv:2111.02836v3 Announce Type: replace&#32;
+Abstract: We consider minimising a strongly convex function that depends on an uncertain parameter $\theta$, so that the optimum $x^*(\theta)$ is itself a function of $\theta$. We propose an efficient method to compute $x^*(\theta)$ and its statistics, using a chaos expansion of $x^*(\theta)$ in a truncated basis and first-order methods that compute the optimal coefficients. We give non-asymptotic convergence rates for gradient descent and accelerated gradient descent when the truncation level, and hence the dimension of the optimisation problem, grows within a single run, and the objective is observed only through noisy gradients. Our analysis exploits convexity and does not rely on diminishing step sizes: with a constant step size, the iterates converge linearly to a neighbourhood of the solution whose radius is set by the truncation error and the Monte Carlo variance. When the gradient is exact at each $\theta$, the error then decays at the optimal rate of the truncation error, and we bound the number of gradient evaluations needed to reach a given accuracy in terms of the smoothness of the solution. The accelerated method improves the iteration complexity from order $\kappa$ to order $\sqrt{\kappa}$, and in our experiments needs fewer gradient evaluations than the state of the art, with a speedup that grows with the condition number. Growing the basis also reduces the variance of early gradient estimates compared with a large fixed basis, which permits larger step sizes.</description>
+      <guid isPermaLink="false">oai:arXiv.org:2111.02836v3</guid>
+      <category>math.OC</category>
+      <pubDate>Tue, 01 Dec 2026 00:00:00 -0500</pubDate>
+      <ns1:announce_type>replace</ns1:announce_type>
+      <dc:rights>http://creativecommons.org/licenses/by/4.0/</dc:rights>
+      <dc:creator>Conor McMeel, Panos Parpas</dc:creator>
+    </item>
+    <item>
+      <title>Regularization of Inverse Problems</title>
+      <link>https://arxiv.org/abs/2001.00617</link>
+      <description>arXiv:2001.00617v3 Announce Type: replace-cross&#32;
+Abstract: These lecture notes for a graduate class present the regularization theory for linear and nonlinear ill-posed operator equations in Hilbert spaces. Covered are the general framework of regularization methods and their analysis via spectral filters as well as the concrete examples of Tikhonov regularization, Landweber iteration, regularization by discretization for linear inverse problems. In the nonlinear setting, Tikhonov regularization and iterative regularization (Landweber, Levenberg-Marquardt, and iteratively regularized Gau{\ss}-Newton methods) are discussed. The necessary background from functional analysis is also briefly summarized. The notes end with a brief outlook to convex regularization in Banach spaces and to statistical inverse problems from both a frequentist and a Bayesian point of view.</description>
+      <guid isPermaLink="false">oai:arXiv.org:2001.00617v3</guid>
+      <category>math.FA</category>
+      <category>cs.NA</category>
+      <category>math.NA</category>
+      <pubDate>Tue, 01 Dec 2026 00:00:00 -0500</pubDate>
+      <ns1:announce_type>replace-cross</ns1:announce_type>
+      <dc:rights>http://arxiv.org/licenses/nonexclusive-distrib/1.0/</dc:rights>
+      <dc:creator>Christian Clason</dc:creator>
+    </item>
+    </channel>
+</rss>
