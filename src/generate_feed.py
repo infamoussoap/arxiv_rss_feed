@@ -3,6 +3,7 @@
 import xml.etree.ElementTree as ET
 from datetime import date, datetime, timezone
 from email.utils import format_datetime, parsedate_to_datetime
+from hashlib import sha256
 from html import escape
 from itertools import groupby
 from pathlib import Path
@@ -43,7 +44,8 @@ def paper_card(paper, browse=False):
         identifier = escape(paper["id"])
         score = paper.get("score", -1)
         opening = (f'<article data-id="{identifier}" data-day="{day}" '
-                   f'data-score="{score:.4f}">')
+                   f'data-score="{score:.4f}" '
+                   f'data-categories="{categories}">')
         stamp = date.fromisoformat(day).strftime("%-d %b %Y")
         meta = f'<time datetime="{day}">{stamp}</time>'
         relevance = paper.get("relevance", -1)
@@ -56,7 +58,10 @@ def paper_card(paper, browse=False):
             badge = (f'<span class="badge badge-{level}" '
                      f'aria-label="{level.title()} relevance, '
                      f'{score:.1f} weighted score">{level.title()}</span>')
-        actions = '<button type="button" data-read hidden>Mark read</button>'
+        actions = ('<div class="paper-actions" hidden>'
+                   '<button type="button" data-read>Mark read</button>'
+                   '<button type="button" data-save>Save for later</button>'
+                   '</div>')
 
     return (f'{opening}<h3><a href="{link}">{title}</a>{badge}</h3>'
             f'<p class="authors">{authors}</p>'
@@ -76,16 +81,33 @@ def reading_list(entries):
     return "".join(sections) or "<p>No recommendations for this period.</p>"
 
 
-def all_papers_list(papers):
+def all_papers_list(papers, categories):
     grouped = sorted(papers, key=lambda paper: (
         paper.get("score", -1), paper["day"], paper["id"]), reverse=True)
     rows = "".join(paper_card(paper, browse=True) for paper in grouped)
-    if not rows:
-        return "<p>No papers fetched for this period.</p>"
+    filters = []
+    for category in categories:
+        count = sum(category in paper["categories"] for paper in grouped)
+        label = escape(category)
+        filters.append(f'<label><input type="checkbox" value="{label}" '
+                       f'data-category checked> {label} ({count})</label>')
 
     return f"""<section class="browse">
 <h2>All papers from the last week</h2>
+<details class="saved-papers" hidden>
+<summary>Saved for later <span data-saved-count></span></summary>
+<p class="meta">Saved papers stay in this browser after they leave this list.</p>
+<p data-saved-empty>No saved papers yet.</p>
+<ul data-saved></ul>
+</details>
 <div class="browse-controls" hidden>
+<label class="paper-search">Search papers
+  <input type="search" data-search placeholder="Titles, authors, summaries">
+</label>
+<fieldset class="category-filters">
+<legend>arXiv categories</legend>
+{"".join(filters)}
+</fieldset>
 <label>Sort by
   <select data-sort>
     <option value="score">Relevance</option>
@@ -93,13 +115,17 @@ def all_papers_list(papers):
   </select>
 </label>
 <label><input type="checkbox" data-hide-read> Hide read</label>
+<button type="button" data-reset>Reset filters</button>
 <span data-count role="status"></span>
 </div>
+<p data-no-matches hidden>No papers match these filters.</p>
+{'' if rows else '<p>No papers fetched for this period.</p>'}
 <div data-papers>{rows}</div>
 </section>"""
 
 
-def write_site(directory, entries, feed_url, recent_since=None, all_papers=()):
+def write_site(directory, entries, feed_url, recent_since=None, all_papers=(),
+               categories=()):
     now = datetime.now(timezone.utc)
     site_url = feed_url.rsplit("/", 1)[0] + "/"
     description = ("Personalised arXiv recommendations and mathematical "
@@ -140,9 +166,15 @@ def write_site(directory, entries, feed_url, recent_since=None, all_papers=()):
               if not recent_since or paper["day"] >= recent_since]
     pages = {
         "index.html": ("Shortlist", reading_list(recent)),
-        "papers.html": ("All papers", all_papers_list(all_papers)),
+        "papers.html": ("All papers", all_papers_list(all_papers, categories)),
         "archive.html": ("Archive", reading_list(entries)),
     }
+    versions = {}
+    for filename in ("reading.css", "reading.js"):
+        asset = Path(__file__).with_name(filename).read_bytes()
+        (directory / filename).write_bytes(asset)
+        versions[filename] = sha256(asset).hexdigest()[:12]
+
     for filename, (title, listing) in pages.items():
         navigation = []
         for target, (name, _) in pages.items():
@@ -156,8 +188,8 @@ def write_site(directory, entries, feed_url, recent_since=None, all_papers=()):
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{title} · arXiv Reading List</title>
 <link rel="alternate" href="feed.xml" type="application/rss+xml">
-<link rel="stylesheet" href="reading.css">
-<script src="reading.js"></script>
+<link rel="stylesheet" href="reading.css?v={versions['reading.css']}">
+<script src="reading.js?v={versions['reading.js']}"></script>
 </head>
 <body>
 <header>
@@ -183,7 +215,3 @@ def write_site(directory, entries, feed_url, recent_since=None, all_papers=()):
 </html>
 """
         (directory / filename).write_text(page, encoding="utf-8")
-
-    for filename in ("reading.css", "reading.js"):
-        asset = Path(__file__).with_name(filename)
-        (directory / filename).write_bytes(asset.read_bytes())

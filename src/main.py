@@ -139,15 +139,22 @@ def process(state, args, config, recent=None):
     papers = state.recent_papers(recent)
     print(f"Building all-papers view with {len(papers)} papers.", flush=True)
     summarize_papers(state, args.state, model, evaluator, papers, size)
+    return papers
+
+
+def add_cached_details(state, config, papers):
+    signature = Evaluator(config).signature
     for paper in papers:
-        assessment = state.score(paper["id"], evaluator.signature,
-                                 source_hash(paper))
+        identifier, source = paper["id"], source_hash(paper)
+        summary = state.summary(identifier, source)
+        if summary:
+            paper["summary"] = summary
+
+        assessment = state.score(identifier, signature, source)
         if assessment:
             scores = assessment["scores"]
             paper["score"] = weighted(scores, config["regular_weights"])
             paper["relevance"] = scores["relevance"]
-
-    return papers
 
 
 def capture(state, args, config):
@@ -171,7 +178,7 @@ def capture(state, args, config):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("capture", "publish"))
+    parser.add_argument("command", choices=("capture", "publish", "render"))
     parser.add_argument("--source", action="append", type=Path, default=[])
     parser.add_argument("--state", type=Path, default=Path(".state/state.db"))
     parser.add_argument("--output", type=Path, default=Path("site"))
@@ -187,15 +194,20 @@ def main():
         today = datetime.now(ZoneInfo("America/New_York")).date()
         recent = today - timedelta(days=config["web_days"] - 1)
         recent_day = recent.isoformat()
-        papers = process(state, args, config, recent_day)
         retention = max(30, config["retention_days"])
         cutoff = (today - timedelta(days=retention)).isoformat()
-        archive_cutoff = today - timedelta(days=max(60, retention))
-        state.archive(archive_cutoff.isoformat())
-        checkpoint(args.state, "Archive older arXiv batches")
+        if args.command == "render":
+            papers = state.recent_papers(recent_day)
+        else:
+            papers = process(state, args, config, recent_day)
+            archive_cutoff = today - timedelta(days=max(60, retention))
+            state.archive(archive_cutoff.isoformat())
+            checkpoint(args.state, "Archive older arXiv batches")
+
+        add_cached_details(state, config, papers)
         entries = state.recommendations(cutoff)
         write_site(args.output, entries, config["feed_url"],
-                   recent_day, papers)
+                   recent_day, papers, config["categories"])
 
 
 if __name__ == "__main__":

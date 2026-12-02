@@ -9,8 +9,11 @@ longer archive, one-sentence paper summaries, and expandable original
 abstracts. Subscribe by adding
 [feed.xml](https://infamoussoap.github.io/arxiv_rss_feed/feed.xml) to your RSS
 reader. The [All papers page](https://infamoussoap.github.io/arxiv_rss_feed/papers.html)
-lists every unique eligible paper fetched over the last week. Sort it by
-relevance or date and mark papers as read locally in your browser.
+lists every unique eligible paper fetched over the last week. Filter by arXiv
+category, search titles, authors, and summaries, and hide papers you've read.
+Category selections, sort order, and read status are stored in your browser.
+Papers saved for later stay there after they leave the weekly list. Clearing
+this site's browser data also clears your saved papers and preferences.
 
 ## How it works
 
@@ -84,6 +87,11 @@ python3 -m src.main publish
 
 For the publish command, inject `CLAUDE_CODE_OAUTH_TOKEN` into the environment
 through your secret manager. The output is in `site/`.
+
+To deploy a layout change from completed batches, select `render_only` when
+dispatching the workflow. Locally, run `python3 -m src.main render --state
+path/to/state.db` against an existing checkpoint. This mode uses saved scores
+and summaries and skips arXiv retrieval and Claude inference.
 
 arXiv's RSS endpoint serves the current snapshot. If a run misses a date,
 check the official announcement schedule and replay a saved XML snapshot

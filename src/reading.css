@@ -84,7 +84,6 @@ button, select {
     padding: .2rem .45rem;
     cursor: pointer;
 }
-[data-read] { font-size: .8rem; margin-top: .2rem; }
 [data-read][aria-pressed="true"] { color: var(--muted); }
 button:focus-visible, select:focus-visible, a:focus-visible, summary:focus-visible {
     outline: 2px solid var(--accent);
@@ -102,3 +101,34 @@ button:focus-visible, select:focus-visible, a:focus-visible, summary:focus-visib
 .badge-high { background: var(--high-bg); color: var(--high-ink); }
 .badge-medium { background: var(--medium-bg); color: var(--medium-ink); }
 .badge-low { background: var(--low-bg); color: var(--low-ink); }
+
+input[type="search"] {
+    font: inherit;
+    background: var(--page);
+    color: var(--ink);
+    border: 1px solid var(--control);
+    border-radius: .25rem;
+    padding: .28rem .55rem;
+    width: 100%;
+}
+input:focus-visible { outline: 2px solid var(--accent); outline-offset: .18rem; }
+.paper-search { flex: 1 0 100%; }
+.paper-search input { box-sizing: border-box; display: block; max-width: 28rem; }
+.category-filters {
+    border: 0;
+    flex: 1 0 100%;
+    margin: 0;
+    min-width: 0;
+    padding: 0;
+}
+.category-filters label { display: inline-block; margin: 0 .65rem .2rem 0; }
+.paper-actions:not([hidden]) { display: flex; flex-wrap: wrap; gap: .45rem; }
+.paper-actions button { font-size: .8rem; margin-top: .2rem; }
+.saved-papers {
+    border-block: 1px solid var(--line);
+    margin: .85rem 0 1rem;
+    padding: .35rem 0;
+}
+.saved-papers ul { padding-inline-start: 1.25rem; }
+.saved-papers li + li { margin-top: .65rem; }
+.saved-papers li p { margin: 0 0 .2rem; }

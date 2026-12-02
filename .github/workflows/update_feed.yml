@@ -4,6 +4,11 @@ on:
     - cron: '17 2 * * 1-5'
       timezone: America/New_York
   workflow_dispatch:
+    inputs:
+      render_only:
+        description: Rebuild the site from saved results without using Claude
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -25,22 +30,30 @@ jobs:
       - uses: actions/checkout@v6
       - name: Run functional tests
         run: python3 -m unittest discover -s tests
+      - name: Restore last saved processing state
+        run: bash tools/checkout_state.sh feed-state .state
       - name: Capture the official arXiv batch
+        if: ${{ ! inputs.render_only }}
         env:
           CHECKPOINT_GIT: '1'
-        run: |
-          bash tools/checkout_state.sh feed-state .state
-          python3 -m src.main capture
+        run: python3 -m src.main capture
       - name: Install Claude Code
+        if: ${{ ! inputs.render_only }}
         run: |
           prefix="$RUNNER_TEMP/claude-cli"
           npm install --global --prefix "$prefix" @anthropic-ai/claude-code@2.1.319
           echo "$prefix/bin" >> "$GITHUB_PATH"
       - name: Score papers and build Pages
+        if: ${{ ! inputs.render_only }}
         env:
           CHECKPOINT_GIT: '1'
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
         run: python3 -m src.main publish
+      - name: Build Pages from saved results
+        if: ${{ inputs.render_only }}
+        run: |
+          test -s .state/state.db
+          python3 -m src.main render
       - uses: actions/upload-pages-artifact@v4
         with:
           path: site

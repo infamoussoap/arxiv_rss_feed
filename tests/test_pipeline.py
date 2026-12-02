@@ -276,13 +276,18 @@ class FeedTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp)
             write_site(path, [picks], SETTINGS["feed_url"], picks["day"],
-                       [picks, other])
+                       [picks, other], SETTINGS["categories"])
             page = (path / "papers.html").read_text()
             self.assertLess(page.index(other["url"]), page.index(picks["url"]))
-            self.assertIn("stat.AP", page)
+            self.assertIn('data-categories="stat.AP"', page)
+            self.assertIn('value="stat.AP" data-category checked', page)
+            self.assertIn("stat.AP (2)", page)
+            self.assertIn('type="search" data-search', page)
+            self.assertIn("Reset filters", page)
+            self.assertIn("Saved for later", page)
             self.assertIn("Hide read", page)
             self.assertIn("data-theme-picker", page)
-            self.assertIn('src="reading.js"', page)
+            self.assertIn('src="reading.js?v=', page)
             items = ET.parse(path / "feed.xml").findall("channel/item")
             self.assertEqual([item.findtext("guid") for item in items],
                              [picks["url"]])
