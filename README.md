@@ -126,6 +126,8 @@ The source snapshot dated 2026-12-01 contained 363 announcement entries
 and 204 distinct new submissions or cross-lists. Benchmark results and
 abstract-based quality observations are recorded in [BENCHMARK.md](BENCHMARK.md).
 Runtime depends on the number and length of abstracts and the assigned CPU.
+The single-runner pilot projected above one hour. The parallel jobs
+keep the same model and the same full-batch ranking.
 An abstract-only score is a reading signal, not a verified judgment about
 the paper's originality, correctness or mathematical results.
 
