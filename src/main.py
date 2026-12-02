@@ -91,6 +91,12 @@ def process(state, args, config):
 
             records.append(dict(by_id[identifier], label=label, slot=slot))
 
+        for offset in range(0, len(records), size):
+            group = records[offset:offset + size]
+            summaries = evaluator.summarize(model, group)
+            for paper in group:
+                paper["summary"] = summaries[paper["id"]]
+
         state.finish(day, records)
         checkpoint(args.state, f"Complete arXiv announcements {day}")
         print(f"{day}: selected {len(records)} recommendations", flush=True)

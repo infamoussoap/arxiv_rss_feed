@@ -19,9 +19,12 @@ def item_html(entry):
     categories = escape(", ".join(entry["categories"]))
     label = escape(entry["label"])
     abstract = escape(entry["abstract"]).replace("\n", "<br>\n")
+    summary = escape(entry.get("summary", ""))
+    summary_html = f"<h3>Summary</h3><p>{summary}</p>" if summary else ""
     return (f"<p><strong>Authors</strong> {authors}</p>"
             f"<p><strong>Category</strong> {categories}</p>"
             f"<p><strong>Recommendation type</strong> {label}</p>"
+            f"{summary_html}"
             f"<h3>Abstract</h3><p>{abstract}</p>")
 
 
@@ -36,10 +39,13 @@ def reading_list(entries):
             categories = escape(", ".join(paper["categories"]))
             abstract = escape(paper["abstract"]).replace("\n", "<br>\n")
             label = escape(paper["label"])
+            summary = escape(paper.get("summary", ""))
+            summary_html = f"<p>{summary}</p>" if summary else ""
             rows.append(
                 f'<article><h3><a href="{link}">{title}</a></h3>'
                 f'<p class="authors">{authors}</p>'
                 f'<p class="meta">{categories} · {label}</p>'
+                f"{summary_html}"
                 f"<details><summary>Abstract</summary>"
                 f"<p>{abstract}</p></details></article>")
 

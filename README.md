@@ -4,9 +4,10 @@ A personalised reading list for `math.NA`, `math.OC`, `stat.CO` and
 `stat.ME`, inspired by [Stat arXiv](https://github.com/emanuelealiverti/arxiv_rss).
 The [GitHub Pages reading list](https://infamoussoap.github.io/arxiv_rss_feed/)
 shows the last seven calendar days, grouped by announcement date, with a
-longer archive and expandable original abstracts. Add
-[feed.xml](https://infamoussoap.github.io/arxiv_rss_feed/feed.xml)
-to your RSS reader to subscribe once Pages has been deployed.
+longer archive, one-sentence paper summaries, and expandable original
+abstracts. Subscribe by adding
+[feed.xml](https://infamoussoap.github.io/arxiv_rss_feed/feed.xml) to your RSS
+reader once Pages has been deployed.
 
 ## How it works
 
@@ -17,7 +18,8 @@ to your RSS reader to subscribe once Pages has been deployed.
    papers. The pipeline validates the scores and requires exactly one score
    record for every paper in the batch.
 3. All categories compete for up to ten regular recommendations and four
-   discovery picks per announcement day. The pipeline preserves the original
+   discovery picks per announcement day. Claude writes a one-sentence
+   summary for each selected paper. The pipeline preserves the original
    authors, categories, abstract, and canonical arXiv link.
 4. A single job saves validated scores to `feed-state` after each request and
    deploys the reading list, archive, and RSS to GitHub Pages. A failed or
@@ -25,8 +27,8 @@ to your RSS reader to subscribe once Pages has been deployed.
    resumes from the most recent validated score checkpoint.
 
 The website homepage keeps seven days. The RSS and public archive default
-to 45 days. Neither includes a “Why suggested” section. The profile,
-checkpoint data, archives and published feed are public.
+to 45 days. The profile, checkpoint data, archives and published feed are
+public.
 
 ## Connect Claude Pro
 

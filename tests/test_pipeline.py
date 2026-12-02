@@ -138,6 +138,7 @@ class FeedTests(unittest.TestCase):
     def test_rss_content_order_and_escape(self):
         paper = parse_feed(FIXTURE.read_bytes())[0][0]
         paper.update(title="X & α", abstract="A < B\nNext & full",
+                     summary="The method handles X < Y & α.",
                      label="Discovery — Mathematical insight")
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp)
@@ -145,13 +146,18 @@ class FeedTests(unittest.TestCase):
             item = ET.parse(path / "feed.xml").find("channel/item")
             body = item.findtext("description")
             fields = ["Authors", "Category", "Recommendation type",
-                      "Abstract"]
+                      "Summary", "Abstract"]
             self.assertEqual(sorted(fields, key=body.index), fields)
+            sentence = "The method handles X &lt; Y &amp; α."
+            self.assertIn(sentence, body)
             self.assertIn("A &lt; B<br>\nNext &amp; full", body)
             self.assertNotIn("Why suggested", body)
             self.assertEqual(item.findtext("title"), "X & α")
             self.assertEqual(item.findtext("guid"), paper["url"])
             self.assertEqual(item.findtext("{*}encoded"), body)
+            for page in ("index.html", "archive.html"):
+                html = (path / page).read_text()
+                self.assertLess(html.index(sentence), html.index("<details>"))
             with self.assertRaises(ValueError):
                 write_site(path, [paper, paper], SETTINGS["feed_url"])
 
@@ -168,6 +174,7 @@ class FeedTests(unittest.TestCase):
             args = SimpleNamespace(state=path, binary="mock")
             config = copy.deepcopy(SETTINGS)
             config["claude"]["batch_size"] = 1
+            config["regular_limit"] = 1
             with patch("src.main.ClaudeModel"), patch(
                     "src.main.Evaluator") as evaluation:
                 judge = evaluation.return_value
@@ -185,10 +192,17 @@ class FeedTests(unittest.TestCase):
                                                    source_hash(values[0])))
                 judge.score.reset_mock(side_effect=True)
                 judge.score.return_value = [assessment(values[1]["id"])]
+                sentence = "The paper introduces an estimation method."
+                judge.summarize.return_value = {values[0]["id"]: sentence}
                 process(resumed, args, config)
                 self.assertEqual(judge.score.call_count, 1)
                 self.assertEqual(resumed.pending(), [])
-                self.assertEqual(len(resumed.recommendations(day)), 2)
+                records = resumed.recommendations(day)
+                self.assertEqual([paper["id"] for paper in records],
+                                 [values[0]["id"]])
+                self.assertEqual(records[0]["summary"], sentence)
+                judge.summarize.assert_called_once()
+                self.assertEqual(len(judge.summarize.call_args.args[1]), 1)
                 self.assertEqual(checkpoint.call_count, 3)
 
                 later = "2026-12-02"

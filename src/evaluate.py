@@ -4,10 +4,15 @@ import hashlib
 import json
 from pathlib import Path
 
-from .inference import evaluation_schema
+from .inference import evaluation_schema, paper_batch_schema
 
 
 ROOT = Path(__file__).resolve().parent.parent
+
+
+def paper_metadata(papers):
+    return [{key: paper[key] for key in ("id", "title", "abstract")}
+            for paper in papers]
 
 
 class Evaluator:
@@ -18,8 +23,10 @@ class Evaluator:
         profile = (ROOT / "config/research_profile.md").read_text()
         rubric = "\n".join(f"{key}: {entry['rubric']}" for key, entry
                            in settings["discovery"].items())
-        evaluate = (ROOT / "prompts/evaluate_paper.txt").read_text()
+        prompts = ROOT / "prompts"
+        evaluate = (prompts / "evaluate_paper.txt").read_text()
         self.system = f"{evaluate}\n{profile}\n## Discovery rubric\n{rubric}"
+        self.summary_prompt = (prompts / "summarize_paper.txt").read_text()
         signature = [self.system, settings["claude"]["model"],
                      evaluation_schema(["id"], settings["discovery"])]
         self.signature = hashlib.sha256(
@@ -28,6 +35,11 @@ class Evaluator:
     def score(self, model, papers):
         identifiers = [paper["id"] for paper in papers]
         schema = evaluation_schema(identifiers, self.settings["discovery"])
-        metadata = [{key: paper[key] for key in ("id", "title", "abstract")}
-                    for paper in papers]
-        return model.ask(self.system, metadata, schema)
+        return model.ask(self.system, paper_metadata(papers), schema)
+
+    def summarize(self, model, papers):
+        identifiers = [paper["id"] for paper in papers]
+        summary = {"type": "string", "minLength": 1, "maxLength": 240}
+        schema = paper_batch_schema(identifiers, {"summary": summary})
+        rows = model.ask(self.summary_prompt, paper_metadata(papers), schema)
+        return {row["id"]: " ".join(row["summary"].split()) for row in rows}

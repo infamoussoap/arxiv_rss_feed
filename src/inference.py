@@ -18,9 +18,17 @@ def object_schema(properties):
             "required": list(properties), "additionalProperties": False}
 
 
-def evaluation_schema(identifiers, slots):
+def paper_batch_schema(identifiers, properties):
     fields = object_schema({
         "id": {"type": "string", "enum": identifiers},
+        **properties,
+    })
+    return object_schema({"papers": {"type": "array", "items": fields,
+                                     "maxItems": len(identifiers)}})
+
+
+def evaluation_schema(identifiers, slots):
+    return paper_batch_schema(identifiers, {
         "scores": object_schema(dict.fromkeys(DIMENSIONS, SCORE)),
         "primary": SHORT,
         "secondary": {"type": "array", "items": SHORT, "maxItems": 2},
@@ -28,8 +36,6 @@ def evaluation_schema(identifiers, slots):
         "evidence": EVIDENCE,
         "connection": EVIDENCE,
     })
-    return object_schema({"papers": {"type": "array", "items": fields,
-                                     "maxItems": len(identifiers)}})
 
 
 def validate(value, schema):
