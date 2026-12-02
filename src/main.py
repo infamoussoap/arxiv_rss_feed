@@ -15,7 +15,7 @@ from .evaluate import ROOT, Evaluator
 from .fetch_arxiv import download, parse_feed
 from .generate_feed import write_site
 from .inference import ClaudeModel
-from .rank import rank
+from .rank import rank, weighted
 from .state import State
 
 
@@ -45,14 +45,46 @@ def source_hash(paper):
     return hashlib.sha256(text.encode()).hexdigest()
 
 
-def process(state, args, config):
+def summarize_papers(state, path, model, evaluator, papers, size):
+    missing = []
+    for paper in papers:
+        source = source_hash(paper)
+        summary = state.summary(paper["id"], source)
+        if summary is None:
+            missing.append((paper, source))
+        else:
+            paper["summary"] = summary
+
+    for offset in range(0, len(missing), size):
+        group = missing[offset:offset + size]
+        summaries = evaluator.summarize(model, [paper for paper, _ in group])
+        rows = []
+        for paper, source in group:
+            identifier = paper["id"]
+            paper["summary"] = summaries[identifier]
+            rows.append((identifier, source, summaries[identifier]))
+
+        state.save_summaries(rows)
+        checkpoint(path, f"Checkpoint {len(group)} Claude summaries")
+
+
+def process(state, args, config, recent=None):
     evaluator = Evaluator(config)
     model = ClaudeModel(args.binary, config["claude"])
     size = config["claude"]["batch_size"]
     if type(size) is not int or size < 1:
         raise ValueError("Claude batch_size must be a positive integer")
 
-    for day in state.pending():
+    pending = set(state.pending())
+    refresh = set(state.completed_since(recent)) if recent else set()
+    if recent:
+        previous = state.recommendations(recent)
+        state.save_summaries([
+            (paper["id"], source_hash(paper), paper["summary"])
+            for paper in previous if paper.get("summary")
+        ])
+
+    for day in sorted(pending | refresh):
         papers = state.batch(day)
         assessments = {}
         missing = []
@@ -64,6 +96,9 @@ def process(state, args, config):
                 missing.append((paper, source))
             else:
                 assessments[identifier] = result
+
+        if missing and day not in pending:
+            continue
 
         print(f"{day}: {len(papers)} eligible, {len(missing)} to score.",
               flush=True)
@@ -91,15 +126,28 @@ def process(state, args, config):
 
             records.append(dict(by_id[identifier], label=label, slot=slot))
 
-        for offset in range(0, len(records), size):
-            group = records[offset:offset + size]
-            summaries = evaluator.summarize(model, group)
-            for paper in group:
-                paper["summary"] = summaries[paper["id"]]
+        summarize_papers(state, args.state, model, evaluator, records, size)
+        if day in pending or records != state.choices_on(day):
+            state.finish(day, records)
+            checkpoint(args.state, f"Complete arXiv announcements {day}")
+            print(f"{day}: selected {len(records)} recommendations",
+                  flush=True)
 
-        state.finish(day, records)
-        checkpoint(args.state, f"Complete arXiv announcements {day}")
-        print(f"{day}: selected {len(records)} recommendations", flush=True)
+    if recent is None:
+        return []
+
+    papers = state.recent_papers(recent)
+    print(f"Building all-papers view with {len(papers)} papers.", flush=True)
+    summarize_papers(state, args.state, model, evaluator, papers, size)
+    for paper in papers:
+        assessment = state.score(paper["id"], evaluator.signature,
+                                 source_hash(paper))
+        if assessment:
+            scores = assessment["scores"]
+            paper["score"] = weighted(scores, config["regular_weights"])
+            paper["relevance"] = scores["relevance"]
+
+    return papers
 
 
 def capture(state, args, config):
@@ -136,17 +184,18 @@ def main():
             capture(state, args, config)
             return
 
-        process(state, args, config)
         today = datetime.now(ZoneInfo("America/New_York")).date()
+        recent = today - timedelta(days=config["web_days"] - 1)
+        recent_day = recent.isoformat()
+        papers = process(state, args, config, recent_day)
         retention = max(30, config["retention_days"])
         cutoff = (today - timedelta(days=retention)).isoformat()
         archive_cutoff = today - timedelta(days=max(60, retention))
         state.archive(archive_cutoff.isoformat())
         checkpoint(args.state, "Archive older arXiv batches")
         entries = state.recommendations(cutoff)
-        recent = today - timedelta(days=config["web_days"] - 1)
         write_site(args.output, entries, config["feed_url"],
-                   recent.isoformat())
+                   recent_day, papers)
 
 
 if __name__ == "__main__":

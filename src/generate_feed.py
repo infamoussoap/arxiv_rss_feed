@@ -28,34 +28,78 @@ def item_html(entry):
             f"<h3>Abstract</h3><p>{abstract}</p>")
 
 
+def paper_card(paper, browse=False):
+    link, title = escape(paper["url"]), escape(paper["title"])
+    authors = escape(", ".join(paper["authors"]))
+    categories = escape(", ".join(paper["categories"]))
+    abstract = escape(paper["abstract"]).replace("\n", "<br>\n")
+    summary = escape(paper.get("summary", ""))
+    sentence = f'<p class="paper-summary">{summary}</p>' if summary else ""
+    meta = escape(paper.get("label", ""))
+    opening, badge, actions = "<article>", "", ""
+
+    if browse:
+        day = paper["day"]
+        identifier = escape(paper["id"])
+        score = paper.get("score", -1)
+        opening = (f'<article data-id="{identifier}" data-day="{day}" '
+                   f'data-score="{score:.4f}">')
+        stamp = date.fromisoformat(day).strftime("%-d %b %Y")
+        meta = f'<time datetime="{day}">{stamp}</time>'
+        relevance = paper.get("relevance", -1)
+        if relevance >= 0:
+            level = "low"
+            if relevance >= 4:
+                level = "medium"
+            if relevance >= 7:
+                level = "high"
+            badge = (f'<span class="badge badge-{level}" '
+                     f'aria-label="{level.title()} relevance, '
+                     f'{score:.1f} weighted score">{level.title()}</span>')
+        actions = '<button type="button" data-read hidden>Mark read</button>'
+
+    return (f'{opening}<h3><a href="{link}">{title}</a>{badge}</h3>'
+            f'<p class="authors">{authors}</p>'
+            f'<p class="meta">{categories} · {meta}</p>{sentence}'
+            f'<details><summary>Abstract</summary><p>{abstract}</p></details>'
+            f'{actions}</article>')
+
+
 def reading_list(entries):
     sections = []
     for day, papers in groupby(entries, key=lambda paper: paper["day"]):
         stamp = date.fromisoformat(day).strftime("%A, %d %B %Y")
-        rows = []
-        for paper in papers:
-            link, title = escape(paper["url"]), escape(paper["title"])
-            authors = escape(", ".join(paper["authors"]))
-            categories = escape(", ".join(paper["categories"]))
-            abstract = escape(paper["abstract"]).replace("\n", "<br>\n")
-            label = escape(paper["label"])
-            summary = escape(paper.get("summary", ""))
-            summary_html = f"<p>{summary}</p>" if summary else ""
-            rows.append(
-                f'<article><h3><a href="{link}">{title}</a></h3>'
-                f'<p class="authors">{authors}</p>'
-                f'<p class="meta">{categories} · {label}</p>'
-                f"{summary_html}"
-                f"<details><summary>Abstract</summary>"
-                f"<p>{abstract}</p></details></article>")
-
+        rows = "".join(paper_card(paper) for paper in papers)
         sections.append(f'<section><h2><time datetime="{day}">{stamp}</time>'
-                        f'</h2>{"".join(rows)}</section>')
+                        f'</h2>{rows}</section>')
 
     return "".join(sections) or "<p>No recommendations for this period.</p>"
 
 
-def write_site(directory, entries, feed_url, recent_since=None):
+def all_papers_list(papers):
+    grouped = sorted(papers, key=lambda paper: (
+        paper.get("score", -1), paper["day"], paper["id"]), reverse=True)
+    rows = "".join(paper_card(paper, browse=True) for paper in grouped)
+    if not rows:
+        return "<p>No papers fetched for this period.</p>"
+
+    return f"""<section class="browse">
+<h2>All papers from the last week</h2>
+<div class="browse-controls" hidden>
+<label>Sort by
+  <select data-sort>
+    <option value="score">Relevance</option>
+    <option value="date">Announcement date</option>
+  </select>
+</label>
+<label><input type="checkbox" data-hide-read> Hide read</label>
+<span data-count role="status"></span>
+</div>
+<div data-papers>{rows}</div>
+</section>"""
+
+
+def write_site(directory, entries, feed_url, recent_since=None, all_papers=()):
     now = datetime.now(timezone.utc)
     site_url = feed_url.rsplit("/", 1)[0] + "/"
     description = ("Personalised arXiv recommendations and mathematical "
@@ -92,14 +136,19 @@ def write_site(directory, entries, feed_url, recent_since=None):
     if len(ids) != len(entries) or len(set(ids)) != len(ids) or None in ids:
         raise ValueError("Feed contains missing or duplicate GUIDs")
 
-    pages = (
-        ("index.html", "Recent recommendations",
-         [paper for paper in entries
-          if not recent_since or paper["day"] >= recent_since]),
-        ("archive.html", "Recommendation archive", entries),
-    )
-    for filename, title, papers in pages:
-        listing = reading_list(papers)
+    recent = [paper for paper in entries
+              if not recent_since or paper["day"] >= recent_since]
+    pages = {
+        "index.html": ("Shortlist", reading_list(recent)),
+        "papers.html": ("All papers", all_papers_list(all_papers)),
+        "archive.html": ("Archive", reading_list(entries)),
+    }
+    for filename, (title, listing) in pages.items():
+        navigation = []
+        for target, (name, _) in pages.items():
+            current = ' aria-current="page"' if target == filename else ""
+            navigation.append(f'<a href="{target}"{current}>{name}</a>')
+
         page = f"""<!doctype html>
 <html lang="en">
 <head>
@@ -108,15 +157,22 @@ def write_site(directory, entries, feed_url, recent_since=None):
 <title>{title} · arXiv Reading List</title>
 <link rel="alternate" href="feed.xml" type="application/rss+xml">
 <link rel="stylesheet" href="reading.css">
+<script src="reading.js"></script>
 </head>
 <body>
 <header>
 <h1>arXiv Reading List</h1>
 <nav aria-label="Reading list">
-  <a href="index.html">Recent</a>
-  <a href="archive.html">Archive</a>
+  {"".join(navigation)}
   <a href="feed.xml">RSS feed</a>
 </nav>
+<label class="theme-control" hidden>Theme
+  <select data-theme-picker>
+    <option value="system">System</option>
+    <option value="light">Light</option>
+    <option value="dark">Dark</option>
+  </select>
+</label>
 </header>
 <main aria-label="{title}">
 {listing}
@@ -128,5 +184,6 @@ def write_site(directory, entries, feed_url, recent_since=None):
 """
         (directory / filename).write_text(page, encoding="utf-8")
 
-    stylesheet = Path(__file__).with_name("reading.css")
-    (directory / stylesheet.name).write_bytes(stylesheet.read_bytes())
+    for filename in ("reading.css", "reading.js"):
+        asset = Path(__file__).with_name(filename)
+        (directory / filename).write_bytes(asset.read_bytes())

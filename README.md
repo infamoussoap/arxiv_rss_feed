@@ -1,13 +1,16 @@
 # arXiv Reading List
 
-A personalised reading list for `math.NA`, `math.OC`, `stat.CO` and
-`stat.ME`, inspired by [Stat arXiv](https://github.com/emanuelealiverti/arxiv_rss).
+A personalised reading list for `math.NA`, `math.OC`, `stat.CO`, `stat.ME`
+and `stat.AP`, inspired by
+[Stat arXiv](https://github.com/emanuelealiverti/arxiv_rss).
 The [GitHub Pages reading list](https://infamoussoap.github.io/arxiv_rss_feed/)
 shows the last seven calendar days, grouped by announcement date, with a
 longer archive, one-sentence paper summaries, and expandable original
 abstracts. Subscribe by adding
 [feed.xml](https://infamoussoap.github.io/arxiv_rss_feed/feed.xml) to your RSS
-reader once Pages has been deployed.
+reader. The [All papers page](https://infamoussoap.github.io/arxiv_rss_feed/papers.html)
+lists every unique eligible paper fetched over the last week. Sort it by
+relevance or date and mark papers as read locally in your browser.
 
 ## How it works
 
@@ -17,18 +20,18 @@ reader once Pages has been deployed.
    full title and abstract. One low-effort request scores a batch of up to 12
    papers. The pipeline validates the scores and requires exactly one score
    record for every paper in the batch.
-3. All categories compete for up to ten regular recommendations and four
+3. All categories compete for up to 12 regular recommendations and four
    discovery picks per announcement day. Claude writes a one-sentence
-   summary for each selected paper. The pipeline preserves the original
-   authors, categories, abstract, and canonical arXiv link.
+   summary for each paper on the site. The pipeline caches those summaries
+   and preserves the original metadata, abstract, and arXiv link.
 4. A single job saves validated scores to `feed-state` after each request and
    deploys the reading list, archive, and RSS to GitHub Pages. A failed or
    interrupted evaluation leaves the last deployment serving. A rerun
    resumes from the most recent validated score checkpoint.
 
-The website homepage keeps seven days. The RSS and public archive default
-to 45 days. The profile, checkpoint data, archives and published feed are
-public.
+The website homepage keeps seven days. The RSS and public archive include
+shortlisted papers and default to 45 days. The profile, checkpoint data,
+archives and published feed are public.
 
 ## Connect Claude Pro
 

@@ -37,6 +37,12 @@ class State:
                 id TEXT PRIMARY KEY,
                 first_day TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS summaries (
+                id TEXT,
+                source TEXT,
+                summary TEXT NOT NULL,
+                PRIMARY KEY (id, source)
+            );
             CREATE TABLE IF NOT EXISTS recommendations (
                 id TEXT PRIMARY KEY,
                 day TEXT REFERENCES batches(day),
@@ -85,12 +91,16 @@ class State:
         return [day for day, in self.db.execute(
             "SELECT day FROM batches WHERE NOT complete ORDER BY day")]
 
+    def completed_since(self, cutoff):
+        return [day for day, in self.db.execute(
+            "SELECT day FROM batches WHERE complete=1 AND day>=?", (cutoff,))]
+
     def batch(self, day):
         rows = self.db.execute("""
             SELECT paper FROM papers p WHERE day=?
             AND NOT EXISTS (
                 SELECT 1 FROM papers prior JOIN batches b USING(day)
-                WHERE prior.id=p.id AND prior.day<>p.day AND b.complete
+                WHERE prior.id=p.id AND prior.day<p.day AND b.complete
             )
             AND NOT EXISTS (
                 SELECT 1 FROM archived_ids a
@@ -98,6 +108,18 @@ class State:
             )
             ORDER BY id
         """, (day,))
+        return [json.loads(paper) for paper, in rows]
+
+    def recent_papers(self, cutoff):
+        rows = self.db.execute("""
+            SELECT paper FROM (
+                SELECT day, id, paper, ROW_NUMBER() OVER (
+                    PARTITION BY id ORDER BY day
+                ) AS first_seen
+                FROM papers JOIN batches USING(day)
+                WHERE complete=1 AND day>=?
+            ) WHERE first_seen=1 ORDER BY day, id
+        """, (cutoff,))
         return [json.loads(paper) for paper, in rows]
 
     def score(self, identifier, signature, source):
@@ -116,6 +138,17 @@ class State:
                                  for identifier, signature, source,
                                  assessment, seconds in rows])
 
+    def summary(self, identifier, source):
+        row = self.db.execute("""
+            SELECT summary FROM summaries WHERE id=? AND source=?
+        """, (identifier, source)).fetchone()
+        return row[0] if row else None
+
+    def save_summaries(self, rows):
+        with self.db:
+            sql = "INSERT OR IGNORE INTO summaries VALUES(?,?,?)"
+            self.db.executemany(sql, rows)
+
     def finish(self, day, records):
         with self.db:
             self.db.execute("DELETE FROM recommendations WHERE day=?", (day,))
@@ -130,6 +163,13 @@ class State:
             SELECT recommendation FROM recommendations WHERE day>=?
             ORDER BY day DESC, rowid
         """, (cutoff,))
+        return [json.loads(record) for record, in rows]
+
+    def choices_on(self, day):
+        rows = self.db.execute("""
+            SELECT recommendation FROM recommendations WHERE day=?
+            ORDER BY rowid
+        """, (day,))
         return [json.loads(record) for record, in rows]
 
     def archive(self, cutoff):
@@ -172,6 +212,10 @@ class State:
                     [(identifier, day) for identifier, _ in papers])
                 self.db.execute("DELETE FROM evaluations WHERE id IN "
                                 "(SELECT id FROM papers WHERE day=?)", (day,))
+                self.db.execute("DELETE FROM summaries WHERE id IN "
+                                "(SELECT id FROM papers WHERE day=?) AND id "
+                                "NOT IN (SELECT id FROM papers WHERE day<>?)",
+                                (day, day))
                 self.db.execute("DELETE FROM recommendations WHERE day=?",
                                 (day,))
                 self.db.execute("DELETE FROM papers WHERE day=?", (day,))

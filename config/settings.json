@@ -1,9 +1,9 @@
 {
-  "categories": ["math.NA", "math.OC", "stat.CO", "stat.ME"],
+  "categories": ["math.NA", "math.OC", "stat.CO", "stat.ME", "stat.AP"],
   "feed_url": "https://infamoussoap.github.io/arxiv_rss_feed/feed.xml",
   "retention_days": 45,
   "web_days": 7,
-  "regular_limit": 10,
+  "regular_limit": 12,
   "min_relevance": 7,
   "regular_weights": {
     "relevance": 50, "novelty": 15, "transfer": 15, "depth": 10,

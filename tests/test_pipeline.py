@@ -135,6 +135,17 @@ class FeedTests(unittest.TestCase):
             "wildcard": "wildcard",
         })
 
+    def test_shortlist_caps_regular_and_discovery_picks(self):
+        values = {f"regular-{i}": assessment(f"regular-{i}")
+                  for i in range(14)}
+        values.update((slot, assessment(slot, 4, **{slot: 9}))
+                      for slot in SETTINGS["discovery"])
+        choices = rank(values, SETTINGS)
+        self.assertEqual(sum(slot == "regular" for _, slot in choices), 12)
+        self.assertEqual({slot for _, slot in choices if slot != "regular"},
+                         SETTINGS["discovery"].keys())
+        self.assertEqual(len({identifier for identifier, _ in choices}), 16)
+
     def test_rss_content_order_and_escape(self):
         paper = parse_feed(FIXTURE.read_bytes())[0][0]
         paper.update(title="X & α", abstract="A < B\nNext & full",
@@ -203,7 +214,7 @@ class FeedTests(unittest.TestCase):
                 self.assertEqual(records[0]["summary"], sentence)
                 judge.summarize.assert_called_once()
                 self.assertEqual(len(judge.summarize.call_args.args[1]), 1)
-                self.assertEqual(checkpoint.call_count, 3)
+                self.assertEqual(checkpoint.call_count, 4)
 
                 later = "2026-12-02"
                 cross = dict(values[0], day=later, kind="cross")
@@ -256,6 +267,41 @@ class FeedTests(unittest.TestCase):
             self.assertNotIn(older["url"], home)
             self.assertIn(older["url"], archive)
             self.assertIn('href="feed.xml"', home)
+
+    def test_all_papers_page_is_separate_from_rss(self):
+        picks, other = parse_feed(FIXTURE.read_bytes())[0]
+        picks.update(label="Personalised recommendation", score=6,
+                     relevance=7)
+        other.update(categories=["stat.AP"], score=8, relevance=9)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)
+            write_site(path, [picks], SETTINGS["feed_url"], picks["day"],
+                       [picks, other])
+            page = (path / "papers.html").read_text()
+            self.assertLess(page.index(other["url"]), page.index(picks["url"]))
+            self.assertIn("stat.AP", page)
+            self.assertIn("Hide read", page)
+            self.assertIn("data-theme-picker", page)
+            self.assertIn('src="reading.js"', page)
+            items = ET.parse(path / "feed.xml").findall("channel/item")
+            self.assertEqual([item.findtext("guid") for item in items],
+                             [picks["url"]])
+
+    def test_recent_papers_include_cross_lists_once(self):
+        papers, dates = parse_feed(FIXTURE.read_bytes())
+        day = next(iter(dates))
+        later = "2026-12-02"
+        with tempfile.TemporaryDirectory() as tmp:
+            state = State(Path(tmp) / "state.db")
+            self.addCleanup(state.close)
+            state.ingest(papers, dates)
+            state.finish(day, [])
+            cross = dict(papers[0], day=later, kind="cross")
+            state.ingest([cross], {later})
+            state.finish(later, [])
+            self.assertEqual(state.recent_papers(day),
+                             sorted(papers, key=lambda paper: paper["id"]))
+            self.assertEqual(state.recent_papers(later), [cross])
 
 
 if __name__ == "__main__":
