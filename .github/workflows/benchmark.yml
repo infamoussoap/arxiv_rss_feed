@@ -1,0 +1,36 @@
+name: Benchmark CPU inference
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+      - name: Read the stored official announcement
+        id: setup
+        run: |
+          git fetch origin refs/heads/feed-state
+          git show FETCH_HEAD:state.db > benchmark-state.db
+          runtime=$(python3 -c 'import hashlib,json; c=json.load(open("config/settings.json")); print(hashlib.sha256(json.dumps([c["model"],c["llama"]],sort_keys=True).encode()).hexdigest())')
+          echo "runtime=$runtime" >> "$GITHUB_OUTPUT"
+          lscpu | head -24
+      - name: Restore runtime
+        uses: actions/cache/restore@v4
+        with:
+          path: .cache
+          key: cpu-ubuntu24-x64-v1-${{ steps.setup.outputs.runtime }}
+      - name: Set up pinned assets
+        run: python3 tools/install_runtime.py
+      - name: Compare CPU slot counts
+        run: |
+          release=$(python3 -c 'import json; print(json.load(open("config/settings.json"))["llama"]["release"])')
+          for slots in 4 2 6; do
+            python3 -m tools.benchmark --state benchmark-state.db \
+              --model .cache/model.gguf \
+              --binary ".cache/llama-$release/llama-server" --slots "$slots"
+          done
