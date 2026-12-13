@@ -28,7 +28,7 @@ new_prompt = Path("prompts/evaluate_paper.txt").read_text()
 prior_prompt = (folder / "old_prompt.txt").read_text()
 revised_system = evaluator.system
 prior_system = prior_prompt + revised_system.removeprefix(new_prompt)
-model = ClaudeModel("claude", settings)
+model = ClaudeModel("claude", settings["claude"])
 papers, historical = [], {}
 with sqlite3.connect(folder / "state.db") as database:
     for identifier, _ in SAMPLE:
