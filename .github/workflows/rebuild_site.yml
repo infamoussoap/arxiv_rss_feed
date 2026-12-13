@@ -1,57 +1,28 @@
-name: Rebuild arXiv website from saved results
+name: Test arXiv relevance calibration without publishing
 on:
   workflow_dispatch:
-    inputs:
-      tag_applications:
-        description: Ask Claude to fill missing application tags before deploying
-        type: boolean
-        default: false
 
 permissions:
-  actions: read
-  contents: write
-  pages: write
-  id-token: write
-
-concurrency:
-  group: arxiv-feed
-  cancel-in-progress: false
+  contents: read
 
 jobs:
-  publish:
+  compare:
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    environment:
-      name: github-pages
-      url: https://infamoussoap.github.io/arxiv_rss_feed/feed.xml
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
-      - name: Run functional tests
-        run: python3 -m unittest discover -s tests
-      - name: Restore saved results
-        run: |
-          bash tools/checkout_state.sh feed-state .state
-          test -s .state/state.db
-      - name: Install Claude Code
-        if: ${{ inputs.tag_applications }}
+        with:
+          fetch-depth: 0
+      - name: Install production Claude CLI
         run: |
           prefix="$RUNNER_TEMP/claude-cli"
           npm install --global --prefix "$prefix" @anthropic-ai/claude-code@2.1.319
           echo "$prefix/bin" >> "$GITHUB_PATH"
-      - name: Tag previously fetched papers and build Pages
-        if: ${{ inputs.tag_applications }}
+      - name: Compare prior and revised prompts
         env:
-          CHECKPOINT_GIT: '1'
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-        run: python3 -m src.main tag
-      - name: Build Pages from saved results
-        if: ${{ ! inputs.tag_applications }}
-        run: python3 -m src.main render
-      - uses: actions/upload-pages-artifact@v5.0.0
-        with:
-          path: site
-      - name: Wait for GitHub Pages artifact
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: bash tools/wait_for_pages_artifact.sh
-      - uses: actions/deploy-pages@v5.0.1
+        run: |
+          git show HEAD~2:prompts/evaluate_paper.txt > "$RUNNER_TEMP/old_prompt.txt"
+          git fetch origin feed-state
+          git show FETCH_HEAD:state.db > "$RUNNER_TEMP/state.db"
+          python3 -m tools.relevance_trial "$RUNNER_TEMP"
