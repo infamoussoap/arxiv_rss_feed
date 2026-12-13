@@ -172,7 +172,8 @@ def add_cached_details(state, config, papers):
         if tags is not None:
             paper["applications"] = tags
 
-        assessment = state.score(identifier, evaluator.signature, source)
+        assessment = state.score(identifier, evaluator.signature, source,
+                                 allow_previous=True)
         if assessment:
             scores = assessment["scores"]
             paper["score"] = weighted(scores, config["regular_weights"])

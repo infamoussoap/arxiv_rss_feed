@@ -17,6 +17,20 @@ alone is insufficient. A speculative connection to a core interest generally
 earns at most 6 for direct relevance, even when transfer is strong. Use the
 full score range. Reserve 9–10 for exceptional abstracts.
 
+For direct relevance, identify the main contribution and the strongest
+core-interest match. Award at least 7 when the main contribution develops,
+analyses, or substantially improves a method in any core area, or makes a
+substantive theoretical contribution to that area. Judge the contribution
+independently of the application domain, category, novelty, and whether it
+needs further work to transfer to a different problem.
+
+Give about 8 for a reversible billiard sampler that draws uniformly from
+polytope boundaries and establishes convergence, including when its main
+demonstration is metabolic modeling. This addresses constrained sampling
+and reflected dynamics directly. Give about 5–6 for a paper that simply
+uses an established polytope sampler to study an applied problem, unless
+the study itself makes a substantive contribution to another core area.
+
 Copy the input id exactly. The primary topic describes what the paper
 actually studies. Use the exact core group name only if it describes that
 work. Otherwise give its real area in 2–4 words, for example "Derivative-free

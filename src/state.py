@@ -129,11 +129,13 @@ class State:
         """, (cutoff,))
         return [json.loads(paper) for paper, in rows]
 
-    def score(self, identifier, signature, source):
+    def score(self, identifier, signature, source, allow_previous=False):
         row = self.db.execute("""
             SELECT assessment FROM evaluations
-            WHERE id=? AND signature=? AND source=?
-        """, (identifier, signature, source)).fetchone()
+            WHERE id=? AND source=? AND (signature=? OR ?)
+            ORDER BY (signature=?) DESC, rowid DESC LIMIT 1
+        """, (identifier, source, signature, allow_previous,
+              signature)).fetchone()
         return json.loads(row[0]) if row else None
 
     def save_scores(self, rows):

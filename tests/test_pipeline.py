@@ -258,6 +258,23 @@ class FeedTests(unittest.TestCase):
             state.ingest([dict(paper, day=later, kind="cross")], {later})
             self.assertEqual(state.batch(later), [])
 
+    def test_browsing_can_use_previous_scores(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            state = State(Path(tmp) / "state.db")
+            self.addCleanup(state.close)
+            previous = assessment("paper", relevance=6)
+            revised = assessment("paper", relevance=8)
+            state.save_scores([("paper", "old", "source", previous, 1)])
+
+            self.assertIsNone(state.score("paper", "new", "source"))
+            self.assertEqual(state.score("paper", "new", "source", True),
+                             previous)
+            self.assertIsNone(state.score("paper", "new", "changed", True))
+
+            state.save_scores([("paper", "new", "source", revised, 1)])
+            self.assertEqual(state.score("paper", "new", "source", True),
+                             revised)
+
     def test_backfill_tags_reuses_summaries_and_empty_tags(self):
         papers = parse_feed(FIXTURE.read_bytes())[0]
         existing, untagged = papers
