@@ -12,8 +12,10 @@ reader. The [All papers page](https://infamoussoap.github.io/arxiv_rss_feed/pape
 lists every unique eligible paper fetched over the last week. Filter by arXiv
 category, search titles, authors, and summaries, and hide papers you've read.
 Category selections, sort order, and read status are stored in your browser.
-Papers saved for later stay there after they leave the weekly list. Clearing
-this site's browser data also clears your saved papers and preferences.
+Papers saved for later stay there after they leave the weekly list. Open
+browsing tabs share saved-paper updates. In browsers without Web Locks, avoid
+simultaneous edits across tabs. Clearing this site's browser data also clears
+your saved papers and preferences.
 
 The [Applications page](https://infamoussoap.github.io/arxiv_rss_feed/applications.html)
 collects the week's tagged papers. The **Applications** filter on both
@@ -88,6 +90,7 @@ arXiv XML snapshot, which can be supplied as `capture --source path.xml`.
 
 ```sh
 python3 -m unittest discover -s tests -v
+node --test tests/test_reading.cjs  # Optional browser-state regression tests (Node 18+)
 python3 -m src.main capture
 python3 -m src.main publish
 ```

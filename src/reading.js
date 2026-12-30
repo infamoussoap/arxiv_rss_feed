@@ -44,10 +44,37 @@ function searchText(text) {
 function savedPapers() {
     const section = document.querySelector(".saved-papers");
     const list = section.querySelector("[data-saved]");
-    const saved = new Map((readArray("saved") || [])
-        .filter(paper => paper && typeof paper.id === "string" &&
-            /^[a-z0-9./-]+$/i.test(paper.id))
-        .map(paper => [paper.id, paper]));
+    const storageKey = "arxiv-reading:saved";
+
+    function readSaved() {
+        try {
+            const raw = localStorage.getItem(storageKey);
+            const papers = raw === null ? [] : JSON.parse(raw);
+            if (!Array.isArray(papers)) return null;
+            return new Map(papers
+                .filter(paper => paper && typeof paper.id === "string" &&
+                    /^[a-z0-9./-]+$/i.test(paper.id))
+                .map(paper => [paper.id, paper]));
+        } catch {
+            return null;
+        }
+    }
+
+    const initial = readSaved();
+    const saved = initial || new Map();
+    let memoryOnly = initial === null;
+
+    function readLatest() {
+        if (memoryOnly) return false;
+        const latest = readSaved();
+        if (latest === null) {
+            memoryOnly = true;
+            return false;
+        }
+        saved.clear();
+        for (const [id, paper] of latest) saved.set(id, paper);
+        return true;
+    }
 
     function render() {
         section.querySelector("[data-saved-count]").textContent =
@@ -74,16 +101,49 @@ function savedPapers() {
         }
     }
 
-    function toggle(paper) {
-        if (saved.has(paper.id)) saved.delete(paper.id);
-        else saved.set(paper.id, paper);
-        preferences.write("saved", JSON.stringify([...saved.values()]));
+    async function setSaved(paper, shouldSave) {
+        // Apply the action the user saw, not a toggle of possibly newer state.
+        function commit() {
+            readLatest();
+            if (shouldSave) {
+                if (!saved.has(paper.id)) saved.set(paper.id, paper);
+            } else {
+                saved.delete(paper.id);
+            }
+            if (!memoryOnly) {
+                try {
+                    localStorage.setItem(storageKey, JSON.stringify([...saved.values()]));
+                } catch {
+                    // Keep subsequent changes usable in this tab even if writing fails.
+                    memoryOnly = true;
+                }
+            }
+        }
+
+        // Serialize concurrent updates in browsers supporting Web Locks.
+        // Otherwise, rereading before each write still avoids stale sequential edits.
+        if (!memoryOnly && navigator.locks?.request) {
+            try {
+                await navigator.locks.request(storageKey, commit);
+            } catch {
+                commit();
+            }
+        } else {
+            commit();
+        }
         render();
+    }
+
+    function sync(event) {
+        if (event.key !== storageKey && event.key !== null) return false;
+        if (!readLatest()) return false;
+        render();
+        return true;
     }
 
     section.hidden = false;
     render();
-    return {section, list, saved, toggle};
+    return {section, list, saved, setSaved, sync};
 }
 
 document.addEventListener("DOMContentLoaded", () => {
@@ -196,7 +256,11 @@ document.addEventListener("DOMContentLoaded", () => {
         mode.dispatchEvent(new Event("change", {bubbles: true}));
     });
 
-    list.addEventListener("click", event => {
+    window.addEventListener("storage", event => {
+        if (readingList.sync(event)) refresh();
+    });
+
+    list.addEventListener("click", async event => {
         const button = event.target.closest("button");
         if (!button) return;
         const id = button.closest("article").dataset.id;
@@ -206,17 +270,18 @@ document.addEventListener("DOMContentLoaded", () => {
             preferences.write(`read:${id}`, readIds.has(id) ? "yes" : "no");
         } else if (button.matches("[data-save]")) {
             const {title, authors, categories} = cards.find(paper => paper.id === id);
-            readingList.toggle({id, title, authors, categories});
+            await readingList.setSaved({id, title, authors, categories},
+                !readingList.saved.has(id));
         }
         refresh();
         if (button.closest("article").hidden) hideRead.focus();
     });
-    readingList.list.addEventListener("click", event => {
+    readingList.list.addEventListener("click", async event => {
         const remove = event.target.closest("[data-remove]");
         if (!remove) return;
         const next = remove.closest("li").nextElementSibling;
         const nextId = next?.querySelector("[data-remove]").dataset.remove;
-        readingList.toggle(readingList.saved.get(remove.dataset.remove));
+        await readingList.setSaved({id: remove.dataset.remove}, false);
         refresh();
         const target = [...readingList.list.querySelectorAll("[data-remove]")]
             .find(button => button.dataset.remove === nextId);
